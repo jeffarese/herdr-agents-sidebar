@@ -26,8 +26,11 @@ export const BACKGROUND = {
 };
 
 const hiddenLabel = terminal => ["true", "1"].includes(terminal?.labels?.["herdr.hidden"]);
+// A terminal that carries one of the labels the settings hide, whatever its value.
+const carries = (terminal, hide) => Boolean(terminal?.labels) && hide.some(key => Object.hasOwn(terminal.labels, key));
 
-export function build({ agents = [], terminals = [], panes = [], spaces = [], machines = [], focused = null, work = new Map(), names = {}, now = Date.now() } = {}) {
+// `hide`: labels whose terminals are left out (the settings' hiddenLabels), as herdr.hidden ones are.
+export function build({ agents = [], terminals = [], panes = [], spaces = [], machines = [], focused = null, work = new Map(), names = {}, hide = [], now = Date.now() } = {}) {
   const hosts = new Map(machines.map(m => [m.name ?? null, m]));
   const placed = new Map(panes.filter(p => p.terminal).map(p => [p.terminal, p]));
   const listed = new Map(agents.map(a => [a.address, a]));
@@ -45,6 +48,9 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
     // A mod that runs a program for itself and shows it itself (a VPN client behind a switch)
     // marks its terminal `herdr.hidden=true`: it is nobody's session.
     if (hiddenLabel(terminal)) continue;
+    // Other tools label their terminals for their own use (Shepherdr's tasks carry herdr.task)
+    // and may list them themselves: the settings can leave those out too.
+    if (carries(terminal, hide)) continue;
     const machine = machineOf(address);
     // The app excludes temporary machines from machines(). Do not leak their agents in.
     if (machine !== null && !hosts.has(machine)) continue;
@@ -623,15 +629,20 @@ export const DEFAULTS = {
   addMachine: true, closed: true, cleanup: true, cleanupDays: 1,
   organize: true, organizeWith: "claude", organizeModel: "sonnet", organizeCodex: "terra", organizeEffort: "low",
   animations: true,
+  // Terminals that carry any of these labels are left out of the list.
+  hiddenLabels: [],
 };
 const CHOICES = { cleanupDays: [1, 3, 7], organizeWith: ["claude", "codex"], organizeModel: ["haiku", "sonnet", "opus"],
   organizeCodex: ["auto", "luna", "terra", "sol", "astra"], organizeEffort: ["low", "medium", "high"] };
+// Labels as typed: split on spaces and commas, each once, in the order given.
+export const labelsOf = (...parts) => [...new Set(parts.flat().flatMap(part => typeof part === "string" ? part.split(/[\s,]+/) : []).filter(Boolean))];
 // What is saved, over the defaults: anything missing or not one of a setting's values is the default.
 export function settingsOf(saved) {
   const out = { ...DEFAULTS };
   for (const key of Object.keys(DEFAULTS)) {
     const value = saved?.[key];
-    if (CHOICES[key] ? CHOICES[key].includes(value) : typeof value === "boolean") out[key] = value;
+    if (Array.isArray(DEFAULTS[key])) out[key] = Array.isArray(value) ? labelsOf(value) : DEFAULTS[key];
+    else if (CHOICES[key] ? CHOICES[key].includes(value) : typeof value === "boolean") out[key] = value;
   }
   return out;
 }

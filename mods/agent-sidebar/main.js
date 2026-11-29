@@ -1392,7 +1392,7 @@ export default class AgentSidebar extends View {
     const now = Date.now();
     const shownPanes = this.x.panes();
     const placed = new Set(shownPanes.filter(pane => pane.terminal).map(pane => pane.terminal));
-    const built = build({ agents: this.x.agents(), terminals: this.x.terminals(), panes: shownPanes, spaces: this.x.spaces(), machines: hosts, focused: this.x.focused(), work: this.work, names: this.x.shared(NAMES_KEY) ?? {}, now });
+    const built = build({ agents: this.x.agents(), terminals: this.x.terminals(), panes: shownPanes, spaces: this.x.spaces(), machines: hosts, focused: this.x.focused(), work: this.work, names: this.x.shared(NAMES_KEY) ?? {}, hide: cfg.hiddenLabels, now });
     for (const address of this.parked) if (placed.has(address) || !built.some(row => row.address === address)) this.parked.delete(address);
     const staying = new Set([...this.pending.map(move => move.address), ...this.parked]);
     const all = holdDone(dropLeaving(built, this.leaving, this.placed, placed, now, staying), this.shown ?? new Map());

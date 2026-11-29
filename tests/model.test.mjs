@@ -24,6 +24,16 @@ test("a terminal its mod marked herdr.hidden stays out, also when Herdr counts i
   assert.deepEqual(rows.map(r => r.address).sort(), ["t1", "t3"]);
 });
 
+test("the settings can leave out terminals that carry a label, whatever its value", () => {
+  const terminals = [terminal("t1"), terminal("t2", "working", { labels: { "herdr.task": "42" } }),
+    terminal("t3", "idle", { labels: { "herdr.task": "" } }), terminal("t4", "idle", { labels: { "other.tool": "x" } }),
+    terminal("work/t5", "idle", { labels: { "herdr.task": "7" } })];
+  const agents = [{ address: "t2", status: "working", program }];
+  assert.deepEqual(build(world({ agents, terminals })).map(r => r.address).sort(), ["t1", "t2", "t3", "t4", "work/t5"]);
+  assert.deepEqual(build(world({ agents, terminals, hide: ["herdr.task"] })).map(r => r.address).sort(), ["t1", "t4"]);
+  assert.deepEqual(build(world({ agents, terminals, hide: ["herdr.task", "other.tool"] })).map(r => r.address), ["t1"]);
+});
+
 test("live agents, shells and other programs are listed once; finished and temporary hosts stay out", () => {
   const rows = build(world({
     agents: [{ address: "t1", status: "idle", program, pane: "p1" }],

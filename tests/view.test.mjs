@@ -1712,7 +1712,7 @@ test("the gear's window is the sidebar's settings, in tabs: every choice is shar
     }
     return null;
   };
-  assert.deepEqual(tabs.map(tab => { find(h.view.render(), `tab-${tab}`).props.on_click(null, h.cx); return ids(find(h.view.render(), "sidebar-settings-list")).filter(id => /^set-[a-zA-Z]+$/.test(id)).length; }), [4, 8, 8, 4]);
+  assert.deepEqual(tabs.map(tab => { find(h.view.render(), `tab-${tab}`).props.on_click(null, h.cx); return ids(find(h.view.render(), "sidebar-settings-list")).filter(id => /^set-[a-zA-Z]+$/.test(id)).length; }), [4, 9, 8, 4]);
   find(h.view.render(), "tab-layout").props.on_click(null, h.cx);
   root = h.view.render();
   // Rows and grouping, each one of a few.
@@ -1759,6 +1759,47 @@ test("the gear's window is the sidebar's settings, in tabs: every choice is shar
   find(h.view.render(), "herdr-settings").props.on_click(null, h.cx);
   assert.deepEqual(h.commands, [{ name: "app.settings", args: undefined }]);
   assert.ok(find(h.view.render(), "settings-done") && find(h.view.render(), "settings-close"));
+});
+
+test("the List tab hides terminals by their labels: typed and added, shown as a list, removed with their x", () => {
+  const h = setup({ settings: true });
+  find(h.view.render(), "tab-list").props.on_click(null, h.cx);
+  assert.ok(find(h.view.render(), "set-hiddenLabels") && !find(h.view.render(), "hidden-label-herdr.task"));
+  const field = h.inputs.at(-1);
+  // Enter adds what is typed; several at once split on spaces and commas; each is kept once.
+  field.set_value(" herdr.task ");
+  field.handlers.submit(null, h.cx);
+  assert.equal(field.value(), "");
+  field.set_value("shepherdr.run, herdr.task");
+  find(h.view.render(), "hidden-label-add").props.on_click(null, h.cx);
+  assert.deepEqual(h.sharedState["agent-sidebar.settings"].hiddenLabels, ["herdr.task", "shepherdr.run"]);
+  field.handlers.submit(null, h.cx); // nothing typed: nothing changes
+  assert.deepEqual(h.sharedState["agent-sidebar.settings"].hiddenLabels, ["herdr.task", "shepherdr.run"]);
+  const root = h.view.render();
+  assert.ok(find(root, "hidden-label-herdr.task") && find(root, "hidden-label-shepherdr.run"));
+  find(root, "hidden-label-remove-shepherdr.run").props.on_click(null, h.cx);
+  assert.deepEqual(h.sharedState["agent-sidebar.settings"].hiddenLabels, ["herdr.task"]);
+  // What is saved wrong is the default; reset empties the list.
+  assert.deepEqual(model.settingsOf({ hiddenLabels: "herdr.task" }).hiddenLabels, []);
+  assert.deepEqual(model.settingsOf({ hiddenLabels: ["a", 3, "", "a b"] }).hiddenLabels, ["a", "b"]);
+  find(h.view.render(), "settings-reset").props.on_click(null, h.cx);
+  assert.equal(find(h.view.render(), "hidden-label-herdr.task"), null);
+});
+
+test("terminals with a label the settings hide leave the list and its numbering", () => {
+  const h = setup();
+  h.state.terminals = [
+    { address: "t1", status: "idle", state: "live", program: { key: "claude", name: "Claude Code", agent: true }, title: "Mine" },
+    { address: "t2", status: "working", state: "live", program: { key: "claude", name: "Claude Code", agent: true }, title: "A task", labels: { "herdr.task": "9" } },
+    { address: "t3", status: "idle", state: "live", program: { key: "claude", name: "Claude Code", agent: true }, title: "Also mine" },
+  ];
+  h.view.render();
+  assert.deepEqual([...h.order()].sort(), ["t1", "t2", "t3"]);
+  h.sharedState["agent-sidebar.settings"] = { hiddenLabels: ["herdr.task"] };
+  const root = h.view.render();
+  assert.equal(find(root, "agent-t2"), null);
+  assert.ok(find(root, "agent-t1") && find(root, "agent-t3"));
+  assert.deepEqual([...h.order()].sort(), ["t1", "t3"]);
 });
 
 test("each setting changes what the sidebar shows, and what it asks the machines", async () => {

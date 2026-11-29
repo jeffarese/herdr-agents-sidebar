@@ -2,9 +2,9 @@
 // Every choice is kept in Herdr's shared state, so each copy of the sidebar follows it at once,
 // on every layout.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, run, closeOverlay, props, shared, setShared, updates } from "herdr";
-import { SETTINGS_KEY, DENSITY_KEY, GROUP_KEY, settingsOf } from "./model.js";
+import { SETTINGS_KEY, DENSITY_KEY, GROUP_KEY, settingsOf, labelsOf } from "./model.js";
 
 // A window's content has no height of its own (its list scrolls): so it is given one.
 export const SETTINGS = { width: 660, height: 520 };
@@ -47,6 +47,19 @@ const SWITCHES = {
 export function initSettings(view) {
   view.panel = true;
   view.tab = SETTINGS_TABS[0][0];
+  // The label being typed, to hide its terminals: Enter adds it.
+  view.labelInput = InputState.new({ placeholder: "A label, such as herdr.task" });
+  view.labelInput.on("submit", (_e, cx) => { addLabels(view); cx?.notify?.(); });
+}
+
+// Saves the labels typed (several, split by spaces or commas) after the ones already hidden.
+function setLabels(list) {
+  setShared(SETTINGS_KEY, { ...shared(SETTINGS_KEY), hiddenLabels: list });
+}
+function addLabels(view) {
+  const typed = labelsOf(view.labelInput.value());
+  view.labelInput.set_value("");
+  if (typed.length) setLabels(labelsOf(settingsOf(shared(SETTINGS_KEY)).hiddenLabels, typed));
 }
 
 export function renderSettings(view) {
@@ -80,6 +93,25 @@ export function renderSettings(view) {
         .when(Boolean(tip), el => el.tooltip(tip))
         .on_click((_e, cx) => { pick(key); cx.notify(); })
         .child(name))));
+  // A list of labels: each hidden one with its x, and a field that adds more.
+  const labels = () => v_flex().id("set-hiddenLabels").flex_none().px(8).py(7).gap(6)
+    .child(words("Hide terminals with these labels", "Other tools label terminals for their own use, as Shepherdr marks its tasks herdr.task. A terminal that carries one of these, whatever its value, is left out of the list and its numbering, as one marked herdr.hidden is."))
+    .when(cfg.hiddenLabels.length > 0, el => el.child(h_flex().flex_wrap().gap(4)
+      .children(cfg.hiddenLabels.map(label => h_flex().id(`hidden-label-${label}`).h(22).flex_none().pl(8).pr(2).gap(2).rounded(5)
+        .items_center().bg(t.selected).text_size(11.5)
+        .child(div().child(label))
+        .child(div().id(`hidden-label-remove-${label}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+          .role("button").accessibility_label(`Show terminals labelled ${label} again`).tooltip("Show them again").cursor_pointer()
+          .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { setLabels(cfg.hiddenLabels.filter(other => other !== label)); cx.notify(); })
+          .child(svg(`${ICONS}x.svg`).size(11).flex_none()))))))
+    .child(h_flex().h(28).flex_none().pl(8).pr(3).gap(6).rounded(7).bg(t.background).border(1).border_color(t.border).items_center()
+      .child(Input.new(view.labelInput).accessibility_label("A label to hide").flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground))
+      .child(div().id("hidden-label-add").h(22).px(8).flex_none().rounded(4).flex().items_center()
+        .role("button").accessibility_label("Hide terminals with this label").cursor_pointer().text_size(11.5)
+        .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { addLabels(view); cx.notify(); })
+        .child("Add")));
   const density = shared(DENSITY_KEY) === "expanded" ? "expanded" : "compact";
   const group = ["space", "project"].includes(shared(GROUP_KEY)) ? shared(GROUP_KEY) : "status";
   const codex = cfg.organizeWith === "codex";
@@ -94,6 +126,7 @@ export function renderSettings(view) {
     list: () => [
       ...SWITCHES.list.map(item => toggle(item)),
       choice("set-cleanupDays", "Old means idle for over", "", [[1, "A day"], [3, "3 days"], [7, "A week"]], cfg.cleanupDays, key => set("cleanupDays", key), !cfg.cleanup),
+      labels(),
     ],
     sessions: () => SWITCHES.sessions.map(item => toggle(item, item[0] === "effortColors" && !cfg.effort)),
     organize: () => [
