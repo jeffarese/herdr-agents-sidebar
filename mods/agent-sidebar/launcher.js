@@ -222,8 +222,10 @@ function move(view, by, count) {
 function onKey(view, e, cx) {
   const { folders } = current(view);
   const programs = [null, ...view.choices];
-  // ⌥1–9: Herdr's own keys take ⌘ and ⌃ with digits (tabs and spaces).
-  const pick = e.modifiers?.alt && !e.modifiers.platform && !e.modifiers.control && /^[1-9]$/.exec(e.key ?? "");
+  // ⌥1–9: Herdr's own keys take ⌘ and ⌃ with digits (tabs and spaces). On macOS ⌥ types
+  // another character (⌥1 is ¡), so the digit comes from the keystroke, which names the key.
+  const pick = e.modifiers?.alt && !e.modifiers.platform && !e.modifiers.control
+    && (/^[1-9]$/.exec(e.key ?? "") || /(?:^|-)([1-9])$/.exec(e.keystroke ?? "")?.slice(1));
   const arrow = e.key === "down" ? 1 : e.key === "up" ? -1 : 0;
   if (arrow && e.modifiers?.alt) cycle(view, arrow);
   else if (arrow) move(view, arrow, folders.length);

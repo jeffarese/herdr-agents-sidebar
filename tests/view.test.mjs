@@ -555,6 +555,19 @@ test("the launcher's keys choose a folder and an agent; Enter starts the one las
   assert.deepEqual(again.commands[0], { name: "tab.new", args: { name: "Claude Code", argv: ["claude"], folder: "/Users/me/api/server", space: "s1" } });
 });
 
+test("⌥1–9 start the Nth program on macOS too, where ⌥ types another character than the digit", async () => {
+  const h = launcherSetup();
+  h.agents([claude]);
+  await h.settle();
+  const root = h.view.render();
+  root.props.on_key_down({ key: "¡", keystroke: "alt-3", modifiers: { alt: true } }, h.cx); // no third program
+  root.props.on_key_down({ key: "¡", keystroke: "cmd-alt-2", modifiers: { alt: true, platform: true } }, h.cx);
+  assert.deepEqual(h.commands, []);
+  root.props.on_key_down({ key: "™", keystroke: "alt-2", modifiers: { alt: true } }, h.cx);
+  assert.equal(h.commands.length, 1);
+  assert.deepEqual(h.commands[0].args.argv, ["claude"]);
+});
+
 test("a typed path lists the folders inside it on that machine, and / goes into the one chosen", async () => {
   const h = launcherSetup("work");
   h.answer(async (_cmd, args) => args[1].includes("cd \"$d\"")
