@@ -403,8 +403,13 @@ export default class AgentSidebar extends View {
 
   // Rows and headings whose place changed since the last render slide there from the old one:
   // drawn at the old place now, at the new one a frame later, with a transition between. Not
-  // when the view itself changed (width, density): that is a new list, not a move.
+  // when the view itself changed (width, density, folding): that is a new list, not a move.
   slide(t, children, keys, heights, compact, now) {
+    if (compact || !this.cfg.animations) {
+      this.moves.clear();
+      this.ys = null;
+      return;
+    }
     for (const [key, move] of this.moves) if (now - move.at > SLIDE_MS) this.moves.delete(key);
     const ys = new Map();
     let y = 0;
@@ -412,8 +417,9 @@ export default class AgentSidebar extends View {
       if (key) ys.set(key, y);
       y += heights[i];
     });
-    const view = [this.expanded, this.bySpace, this.byProject, Boolean(this.moving), this.replying, this.renaming, this.plan === "asking" ? 1 : this.plan ? 2 : 0, this.width, this.single, compact].join("|");
-    if (this.ys && this.view === view && !compact && this.cfg.animations) {
+    const fold = `${[...this.folded].sort().join(",")};${[...this.revealed].sort().join(",")}`;
+    const view = [this.expanded, this.bySpace, this.byProject, Boolean(this.moving), this.replying, this.renaming, this.plan === "asking" ? 1 : this.plan ? 2 : 0, this.width, this.single, compact, fold].join("|");
+    if (this.ys && this.view === view) {
       for (const [key, now_] of ys) {
         const was = this.ys.get(key);
         if (was === undefined) this.moves.set(key, { offset: 0, enter: true, at: now, step: 0 });
@@ -422,6 +428,7 @@ export default class AgentSidebar extends View {
     } else this.moves.clear();
     this.ys = ys;
     this.view = view;
+    if (!this.moves.size) return;
     keys.forEach((key, i) => {
       const move = key && this.moves.get(key);
       if (!move) return;
@@ -772,7 +779,8 @@ export default class AgentSidebar extends View {
   }
 
   groupBy() {
-    return GROUPINGS.includes(this.x.shared(GROUP_KEY)) ? this.x.shared(GROUP_KEY) : "status";
+    const value = this.x.shared(GROUP_KEY);
+    return GROUPINGS.includes(value) ? value : "status";
   }
 
   // Sessions of one status working in the same folder, when there are several.
@@ -846,11 +854,12 @@ export default class AgentSidebar extends View {
   mark(t, row, section) {
     // A change gets an element of its own: a transition runs from what that element showed last,
     // so reusing the old one would run from the old mark, fully shown, and look like no change.
+    // Settled marks never transition, so they register no motion state in GPUI.
     const fresh = this.fresh.get(row.address);
     const entering = fresh?.step === 0;
-    const box = h_flex().id(`mark-${row.address}-${fresh?.at ?? "settled"}`).relative().w(14).flex_none().items_center().justify_center()
-      .opacity(entering ? 0 : 1).left(entering ? 5 : 0)
-      .transition("opacity", MARK_IN).transition("left", MARK_IN);
+    const box = h_flex().id(`mark-${row.address}-${fresh?.at ?? "settled"}`).w(14).flex_none().items_center().justify_center()
+      .opacity(entering ? 0 : 1)
+      .when(Boolean(fresh), el => el.relative().left(entering ? 5 : 0).transition("opacity", MARK_IN).transition("left", MARK_IN));
     if (!row.available) return box.tooltip("Unavailable").child(glyph("offline", 11).text_color(t.muted));
     // Under Idle the heading says it: a ring on every row reads as a column of radio buttons.
     if (row.kind !== "agent" && row.status === "idle" || section === "idle" && row.status === "idle" && !row.background.length) return box;
@@ -872,7 +881,7 @@ export default class AgentSidebar extends View {
       : image(p.icon).w(size).h(size).flex_none();
   }
 
-  tip(row, now) {
+  tip(row, now, info = null) {
     // With one machine there is nothing to tell apart.
     const host = this.single ? "" : row.machine == null ? "Local" : `Remote · ${row.machine}`;
     const kind = row.inner ? (row.inBackground ? "Sub-agent, in the background" : "Sub-agent")
@@ -882,18 +891,21 @@ export default class AgentSidebar extends View {
       : row.background.some(reason => reason !== "goal") ? "Cooking in the background" : "Goal active";
     const state = !row.available ? "Unavailable" : row.kind === "agent" && row.since ? `${word} · ${duration(now - row.since)}` : word;
     const from = !row.parent ? "" : row.inner ? `Inside ${row.parent}` : `Started from ${row.parent}`;
-    const git = this.gitOf(row);
+    const git = info?.git ?? this.gitOf(row);
     const changed = git.changes && (git.changes.added || git.changes.removed)
       ? `Uncommitted: +${git.changes.added} −${git.changes.removed} in ${git.changes.files} ${git.changes.files === 1 ? "file" : "files"}` : "";
     const pull = git.pull ? `Pull request #${git.pull.number} · ${git.pull.state}${git.pull.url ? `\n${git.pull.url}` : ""}` : "";
-    return [row.title, context, host, state, activityText(row), this.usesText(row), changed, pull, ...backgroundLines(row, now), row.inner ? "" : row.address, row.cwd, from].filter(Boolean).join("\n");
+    const activity = info?.activity !== undefined ? info.activity : activityText(row);
+    const uses = info?.uses !== undefined ? info.uses : this.usesText(row);
+    return [row.title, context, host, state, activity, uses, changed, pull, ...backgroundLines(row, now), row.inner ? "" : row.address, row.cwd, from].filter(Boolean).join("\n");
   }
 
   // What git and GitHub said of the folder a session works in.
   gitOf(row) {
     const state = row.inner || !row.cwd ? null : this.git?.get(row.machine);
+    if (!state) return { changes: null, pull: null };
     const key = folderKey(row.cwd);
-    return { changes: state?.changes.get(key) ?? null, pull: state?.pulls.get(key) ?? null };
+    return { changes: state.changes.get(key) ?? null, pull: state.pulls.get(key) ?? null };
   }
 
   // "+120 −8 #42" after an expanded row's folder: lines changed since the last commit, and the
@@ -905,8 +917,7 @@ export default class AgentSidebar extends View {
   }
 
   // Its words and their color keys, so a row can tell how much room they take.
-  gitParts(row) {
-    const found = this.gitOf(row);
+  gitParts(row, found = this.gitOf(row)) {
     const changes = this.cfg.changes ? found.changes : null;
     const pull = this.cfg.pulls ? found.pull : null;
     return [
@@ -918,9 +929,7 @@ export default class AgentSidebar extends View {
 
   // "Opus 5.5 · xhigh effort · 159k context": what the session's last turn ran with, and how
   // much context it was sent, when its machine said.
-  usesText(row) {
-    const name = modelName(row.model);
-    const used = tokens(row.context);
+  usesText(row, name = modelName(row.model), used = tokens(row.context)) {
     return name ? [name.label, row.effort ? `${row.effort} effort` : "", used ? `${used} context` : ""].filter(Boolean).join(" · ") : "";
   }
 
@@ -928,14 +937,113 @@ export default class AgentSidebar extends View {
   // none where there is no room. The effort is what differs most: a little brighter than the
   // rest, and bolder from xhigh up. Colored by level only when the settings say so, since the
   // list's colors otherwise all mean a status.
-  uses(t, row, label, context = "", effort = row.effort ?? "") {
+  uses(t, row, label, context = "", effort = row.effort ?? "", tip = this.usesText(row)) {
     if (!label && !effort) return null;
-    return h_flex().id(`uses-${row.address}`).flex_none().gap(3).items_center().text_size(10.5).text_color(t.dim).tooltip(this.usesText(row))
+    return h_flex().id(`uses-${row.address}`).flex_none().gap(3).items_center().text_size(10.5).text_color(t.dim).tooltip(tip)
       .when(Boolean(label), el => el.child(div().child(label)))
       .when(Boolean(label && effort), el => el.child(div().child("·")))
       .when(Boolean(effort), el => el.child(div().id(`effort-${row.address}`).text_color(this.cfg.effortColors ? t[EFFORT_COLOR[effort]] ?? t.muted : t.muted)
         .when(effort === "xhigh", el => el.font_medium()).when(effort === "max", el => el.font_semibold()).child(effort)))
       .when(Boolean(context), el => el.child(div().child("·")).child(div().child(context)));
+  }
+
+  // Hover-only row buttons: built only for the single hovered row instead of every row in the list.
+  rowActions(t, row) {
+    // Closing takes two deliberate clicks: the first turns ✕ into a red Close, the second closes.
+    // A stray click, or a double click, on a row's right end never ends a session.
+    const armed = this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
+    const close = div().id(`close-${row.address}`).h(18).flex_none().rounded(4).flex().items_center().justify_center()
+      .role("button").accessibility_label(armed ? `Click again to close ${row.title}` : `Close ${row.title}`)
+      .cursor_pointer().tooltip(armed ? "Click again to close" : "Close")
+      .when(armed, el => el.px(6).bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_medium().child("Close"))
+      .when(!armed, el => el.w(18).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).child(glyph("x", 12)))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (!armed) this.armed = { address: row.address, at: Date.now() };
+        else if (Date.now() - this.armed.at > DOUBLE_CLICK_MS) {
+          this.armed = null;
+          this.hovered = null;
+          this.close(row);
+        }
+        cx.notify();
+      });
+    const box = h_flex().flex_none().gap(2).items_center()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    if (armed) return box.child(close);
+    // A message to it, typed in a field that opens under the row.
+    if (canReply(row)) {
+      box.child(div().id(`reply-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+        .role("button").accessibility_label(`Send a message to ${row.title}`)
+        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Send it a message")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          if (this.renaming) { this.renaming = null; this.renameInput.set_value(""); }
+          this.replying = row.address;
+          this.reply.set_value("");
+          this.reply.focus();
+          this.hovered = null;
+          cx.notify();
+        })
+        .child(glyph("reply", 12)));
+    }
+    // Rename the session, typed in a field that opens under the row.
+    if (canRename(row)) {
+      box.child(div().id(`rename-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+        .role("button").accessibility_label(`Rename ${row.title}`)
+        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Rename")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.startRename(row);
+          this.hovered = null;
+          cx.notify();
+        })
+        .child(glyph("pencil", 12)));
+    }
+    // To another space: every space it can go to then takes the click.
+    const spaces = this.allSpaces ?? this.x.spaces();
+    if (movable(row) && spaces.some(space => (space.machine ?? null) === row.machine && space.id !== row.spaceId)) {
+      box.child(div().id(`move-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+        .role("button").accessibility_label(`Move ${row.title} to another space`)
+        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Move to another space · or drag it onto one")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.startMove([row], row.title, row.spaceId);
+          this.hovered = null;
+          cx.notify();
+        })
+        .child(glyph("move", 12)));
+    }
+    // Another session where this one works: the launcher, with its folder picked.
+    if (row.cwd) {
+      box.child(div().id(`here-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+        .role("button").accessibility_label(`New session in ${row.cwd}`)
+        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("New shell or agent in this folder")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.launch(row.machine, { folder: row.cwd, tag: "This session" });
+          this.hovered = null;
+          cx.notify();
+        })
+        .child(glyph("plus", 13)));
+    }
+    return box
+      .child(div().id(`pin-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
+        .role("button").accessibility_label(row.pinned ? `Unpin ${row.title}` : `Pin ${row.title}`)
+        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(row.pinned ? "Unpin" : "Pin: keep it above idle sessions")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          run("terminal.pin", { terminal: row.address, pinned: !row.pinned });
+          // The row moves away from under the pointer, and no hover-out comes.
+          this.hovered = null;
+          cx.notify();
+        })
+        .child(glyph(row.pinned ? "pin-off" : "pin", 12)))
+      .child(close);
   }
 
   // `grouped`: under a folder heading, which already says where it works.
@@ -955,14 +1063,20 @@ export default class AgentSidebar extends View {
     // otherwise beside the title, unless a folder heading says it, the title already does, or
     // it doesn't fit: a folder cut to "her…" says nothing. About 6.5 px a character at this
     // size, after icon, age and mark.
-    const folder = row.inner ? row.space : row.cwd ? (shortPath(row.cwd) === "~" ? "~" : row.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) : "";
+    const short = row.cwd ? shortPath(row.cwd) : "";
+    const folder = row.inner ? row.space : row.cwd ? (short === "~" ? "~" : row.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) : "";
     const indent = 8 + depth * 14 + (grouped ? GROUPED_INDENT : 0);
     // Its model and effort, in words. Expanded, on the second line, always: the name in full
     // ("Opus 5.5") where the folder leaves room, else its family, and a folder too long for what
     // is left gives way from its start. Compact, after the title when both fit, else the effort
     // alone, else only in the tooltip; the folder comes after that.
     const cfg = this.cfg;
-    const known = cfg.model || cfg.effort ? modelName(row.model) : null;
+    const rawModel = modelName(row.model);
+    const rawTokens = tokens(row.context);
+    const rawActivity = activityText(row);
+    const rawGit = this.gitOf(row);
+    const usesTip = this.usesText(row, rawModel, rawTokens);
+    const known = cfg.model || cfg.effort ? rawModel : null;
     // With the model off, the effort stands alone.
     const name = known && (cfg.model ? known : { family: "", label: "" });
     const effort = known && cfg.effort && row.effort ? row.effort : "";
@@ -970,31 +1084,31 @@ export default class AgentSidebar extends View {
     const said = label => [label, effort].filter(Boolean).join(" · ");
     // What it is doing or asking, while it works or needs you: in place of the folder, which
     // stays in the tooltip.
-    const doing = cfg.activity ? activityText(row) : "";
-    const used = cfg.context ? tokens(row.context) : "";
+    const doing = cfg.activity ? rawActivity : "";
+    const used = cfg.context ? rawTokens : "";
     // Lines changed and the pull request: beside the folder, so not while it gives way to `doing`.
     // On an idle row they are as quiet as its title.
-    const changed = expanded && !doing ? this.gitParts(row) : [];
+    const changed = expanded && !doing ? this.gitParts(row, rawGit) : [];
     const git = changed.length ? this.gitTag(t, row, changed).when(quiet, el => el.opacity(0.6)) : null;
     // By project, sessions of several machines share a list: one elsewhere says where.
     const elsewhere = this.byProject && row.machine != null && !row.inner ? row.machine : "";
     let context = "";
     let model = "";
     let shown = Boolean(name);
-    let where = row.inner ? row.space : [shortPath(row.cwd), row.branch].filter(Boolean).join(" · ");
+    let where = row.inner ? row.space : [short, row.branch].filter(Boolean).join(" · ");
     let room = Math.floor(px / 6.5);
     if (expanded && name) {
       const line = Math.floor(px / 5.6);
       // The model gives way first: to what it is doing or asks, said in full, or to the end of
       // its folder, its branch and what it changed. The tooltip keeps it.
       const first = doing || where;
-      const least = doing || (row.inner ? where : fitWhere(shortPath(row.cwd), row.branch, 0));
+      const least = doing || (row.inner ? where : fitWhere(short, row.branch, 0));
       const tag = changed.length ? changed.map(part => part.text).join(" ").length + 1 : 0;
       model = first.length + tag + said(name.label).length + 2 <= line ? name.label
         : least.length + tag + said(name.family).length + 2 <= line ? name.family : null;
       shown = model !== null;
       context = shown && used && first.length + tag + said(model).length + used.length + 5 <= line ? used : "";
-      if (!row.inner && !doing) where = fitWhere(shortPath(row.cwd), row.branch, line - tag - (shown ? said(model).length + 2 : 0));
+      if (!row.inner && !doing) where = fitWhere(short, row.branch, line - tag - (shown ? said(model).length + 2 : 0));
     } else if (name) {
       const fits = [said(name.family), effort].filter(Boolean).find(text => row.title.length + text.length + 2 <= room);
       shown = Boolean(fits);
@@ -1005,90 +1119,8 @@ export default class AgentSidebar extends View {
     const detail = expanded ? "" : doing ? (row.title.length + doing.length + 2 <= room ? doing : "")
       : !(grouped && !row.inner) && folder && !row.title.toLowerCase().includes(folder.toLowerCase())
         && row.title.length + folder.length + 2 <= room ? folder : "";
-    const uses = shown ? this.uses(t, row, model, context, effort) : null;
-    const tip = this.tip(row, now);
-    const pin = div().id(`pin-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(row.pinned ? `Unpin ${row.title}` : `Pin ${row.title}`)
-      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(row.pinned ? "Unpin" : "Pin: keep it above idle sessions")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        run("terminal.pin", { terminal: row.address, pinned: !row.pinned });
-        // The row moves away from under the pointer, and no hover-out comes.
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(glyph(row.pinned ? "pin-off" : "pin", 12));
-    // Another session where this one works: the launcher, with its folder picked.
-    const here = div().id(`here-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(`New session in ${row.cwd}`)
-      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("New shell or agent in this folder")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.launch(row.machine, { folder: row.cwd, tag: "This session" });
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(glyph("plus", 13));
-    // A message to it, typed in a field that opens under the row.
-    const reply = div().id(`reply-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(`Send a message to ${row.title}`)
-      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Send it a message")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        if (this.renaming) { this.renaming = null; this.renameInput.set_value(""); }
-        this.replying = row.address;
-        this.reply.set_value("");
-        this.reply.focus();
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(glyph("reply", 12));
-    // Rename the session, typed in a field that opens under the row.
-    const rename = div().id(`rename-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(`Rename ${row.title}`)
-      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Rename")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.startRename(row);
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(glyph("pencil", 12));
-    // To another space: every space it can go to then takes the click.
-    const others = movable(row) && this.x.spaces().filter(space => (space.machine ?? null) === row.machine && space.id !== row.spaceId).length > 0;
-    const move = div().id(`move-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(`Move ${row.title} to another space`)
-      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Move to another space · or drag it onto one")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.startMove([row], row.title, row.spaceId);
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(glyph("move", 12));
-    // Closing takes two deliberate clicks: the first turns ✕ into a red Close, the second closes.
-    // A stray click, or a double click, on a row's right end never ends a session.
-    const armed = this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
-    const close = div().id(`close-${row.address}`).h(18).flex_none().rounded(4).flex().items_center().justify_center()
-      .role("button").accessibility_label(armed ? `Click again to close ${row.title}` : `Close ${row.title}`)
-      .cursor_pointer().tooltip(armed ? "Click again to close" : "Close")
-      .when(armed, el => el.px(6).bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_medium().child("Close"))
-      .when(!armed, el => el.w(18).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).child(glyph("x", 12)))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        if (!armed) this.armed = { address: row.address, at: Date.now() };
-        else if (Date.now() - this.armed.at > DOUBLE_CLICK_MS) {
-          this.armed = null;
-          this.hovered = null;
-          this.close(row);
-        }
-        cx.notify();
-      });
+    const uses = shown ? this.uses(t, row, model, context, effort, usesTip) : null;
+    const tip = this.tip(row, now, { git: rawGit, activity: rawActivity, uses: usesTip });
     const age = cfg.age && row.kind === "agent" && row.since && row.available ? duration(now - row.since) : "";
     // An open /goal, unless the mark already says so.
     const goal = Boolean(row.goal) && row.background[0] !== "goal" && !pinning;
@@ -1119,10 +1151,12 @@ export default class AgentSidebar extends View {
       .when(on || picked, el => el.bg(t.selected))
       .when(!on && !picked, el => el.hover(s => s.bg(t.hover)))
       .on_hover((inside, cx) => {
-        if (inside) this.hovered = row.address;
+        const before = this.hovered;
+        const armed = this.armed;
+        if (inside) { if (row.available && !row.inner) this.hovered = row.address; }
         else if (this.hovered === row.address) this.hovered = null;
         if (!inside && this.armed?.address === row.address) this.armed = null;
-        cx.notify();
+        if (this.hovered !== before || this.armed !== armed) cx.notify();
       })
       .tooltip(leaves !== undefined ? `Would move here from ${leaves} · click to leave it there` : stays ? "Stays where it is · click to move it after all" : tip)
       .on_click((_e, cx) => {
@@ -1158,14 +1192,7 @@ export default class AgentSidebar extends View {
       .when(row.pinned && section !== "pinned" && !pinning, el => el.child(glyph("pin", 11).text_color(t.dim)))
       .when(goal, el => el.child(div().id(`goal-${row.address}`).flex_none().tooltip(`Goal: ${row.goal.condition}`)
         .child(glyph("goal", 11).text_color(t.dim))))
-      .when(pinning, el => el.child(h_flex().flex_none().gap(2).items_center()
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .when(!armed && canReply(row), el => el.child(reply))
-        .when(!armed && canRename(row), el => el.child(rename))
-        .when(!armed && others, el => el.child(move))
-        .when(!armed && Boolean(row.cwd), el => el.child(here))
-        .when(!armed, el => el.child(pin))
-        .child(close)))
+      .when(pinning, el => el.child(this.rowActions(t, row)))
       .when(!expanded && !pinning && Boolean(elsewhere), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(elsewhere)))
       .when(leaves !== undefined, el => el.child(div().id(`moves-${row.address}`).flex_none().max_w(110).truncate().text_size(10.5).text_color(t.accent).child(`from ${leaves}`)))
       .when(stays, el => el.child(div().id(`stays-${row.address}`).flex_none().text_size(10.5).text_color(t.dim).child("stays")))
@@ -1174,13 +1201,14 @@ export default class AgentSidebar extends View {
       .child(this.mark(t, row, section));
   }
 
-  railRow(t, row) {
+  railRow(t, row, now = Date.now()) {
     const color = !row.available ? t.dim : row.kind !== "agent" && row.status === "idle" ? null : t[row.status] ?? t.dim;
+    const tip = this.tip(row, now);
     return h_flex().id(`agent-${row.address}`).h(28).flex_none().rounded(6).px(6).gap(4).items_center().justify_center()
-      .role("list_box_option").aria_selected(row.focused).accessibility_label(this.tip(row, Date.now()))
+      .role("list_box_option").aria_selected(row.focused).accessibility_label(tip)
       .when(row.available, el => el.cursor_pointer())
       .when(row.focused, el => el.bg(t.selected)).when(!row.focused, el => el.hover(s => s.bg(t.hover)))
-      .tooltip(this.tip(row, Date.now())).on_click(() => this.open(row))
+      .tooltip(tip).on_click(() => this.open(row))
       .child(this.program(t, row, 17))
       .child(div().size(5).rounded(3).when(Boolean(color), el => el.bg(color))
         .when(row.background.length > 0, el => el.loop("opacity", { from: 0.4, to: 1, period: 1600 })));
@@ -1211,7 +1239,7 @@ export default class AgentSidebar extends View {
     const n = section.entries.filter(entry => !entry.row.inner).length;
     // One of Herdr's spaces (not "No space"): it has Herdr's color, and things to do with it.
     const space = section.space || null;
-    const dot = space ? t[this.x.shared("space.colors")?.[space] ?? SPACE_COLORS[0]] : null;
+    const dot = space ? t[(this.spaceColors ?? this.x.shared("space.colors"))?.[space] ?? SPACE_COLORS[0]] : null;
     // While sessions are being moved, a space they can go to says so and takes the click.
     const target = this.isTarget(group, section);
     const hovered = this.hoveredSection === key && Boolean(space) && !this.moving && !this.preview;
@@ -1222,7 +1250,8 @@ export default class AgentSidebar extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.hoveredSection = null; action(); cx.notify(); })
       .child(glyph(icon, 12));
-    const rows = section.entries.map(entry => entry.row);
+    const showSummary = (section.space !== undefined || section.project) && !open && !target && !hovered;
+    const rows = showSummary || hovered ? section.entries.map(entry => entry.row) : null;
     return h_flex().id(`section-${key}`).h(HEIGHT.section).flex_none().pl(10).pr(8).gap(6).items_center()
       .when(!first, el => el.mt(HEIGHT.sectionGap))
       .role("button").accessibility_label(target ? `Move ${this.moving.title} to ${section.label}`
@@ -1232,9 +1261,10 @@ export default class AgentSidebar extends View {
       .when(Boolean(space) && !target, el => el.tooltip("Double-click to rename · right-click for more · drag to reorder"))
       .hover(s => s.bg(t.hover))
       .on_hover((inside, cx) => {
+        const before = this.hoveredSection;
         if (inside) this.hoveredSection = key;
         else if (this.hoveredSection === key) this.hoveredSection = null;
-        cx.notify();
+        if (this.hoveredSection !== before) cx.notify();
       })
       .on_click((e, cx) => {
         if (!this.clicked(`section:${key}`)) return;
@@ -1258,18 +1288,17 @@ export default class AgentSidebar extends View {
       .when(Boolean(fresh), el => el.child(div().id(`fresh-${key}`).flex_none().max_w(120).truncate().px(4).rounded(4).bg(t.accent + "22").text_size(9.5).text_color(t.accent).child(fresh)))
       .child(div().flex_1())
       .when(target, el => el.child(div().flex_none().text_size(10).text_color(t.accent).child("Move here")))
-      .when((section.space !== undefined || section.project) && !open && !target && !hovered, el => el.children(this.summary(t, { rows })))
+      .when(showSummary, el => el.children(this.summary(t, { rows })))
       .when(hovered, el => el
         .child(act("space-new", "plus", "New shell or agent in this space", () => this.launch(group.name ?? null, { space })))
-        .when(n > 0 && this.x.spaces().some(other => (other.machine ?? null) === (group.name ?? null) && other.id !== space),
+        .when(n > 0 && (this.allSpaces ?? this.x.spaces()).some(other => (other.machine ?? null) === (group.name ?? null) && other.id !== space),
           el => el.child(act("space-merge", "merge", "Move all its sessions to another space", () => this.startMove(rows, `all of ${section.label}`, space))))
         .child(act("space-more", "more", "Rename, worktrees, close", () => this.spaceMenu(space))))
       .when(!hovered && (!open || pointed), el => el.child(glyph(open ? "chevron-down" : "chevron-right", 10).text_color(t.dim)));
   }
 
   // What a folded host holds, by urgency: "! 2  ◌ 3  ✓ 1".
-  summary(t, group) {
-    const tally = counts(group.rows);
+  summary(t, group, tally = counts(group.rows)) {
     const item = (status, mark) => tally[status] ? h_flex().flex_none().gap(3).items_center().text_size(10).text_color(t[status])
       .tooltip(`${tally[status]} ${WORDS[status].toLowerCase()}`).child(mark).child(String(tally[status])) : null;
     return [
@@ -1293,25 +1322,26 @@ export default class AgentSidebar extends View {
   }
 
   // `firstAway`: the first of the unreachable hosts, which sit together after the others.
-  host(t, group, compact, first, firstAway) {
+  host(t, group, compact, first, firstAway, now = Date.now()) {
     const open = this.hostOpen(group);
     if (isAway(group)) return this.away(t, group, compact, open, firstAway && !first);
     const color = group.remote ? t.ansi4 : t.accent;
     const state = hostState(group);
     const add = this.newButton(t, group);
     const space = this.bySpace && !state ? this.newSpaceButton(t, group) : null;
-    const kind = this.x.shared(KINDS_KEY)?.[group.name ?? ""];
+    const kind = (this.hostKinds ?? this.x.shared(KINDS_KEY))?.[group.name ?? ""];
     const icon = KIND_ICON[kind] ?? (group.remote ? "server" : "computer");
-    const reading = this.statsOf(group);
+    const reading = this.statsOf(group, now);
     const busy = reading ? statsText(reading) : "";
-    const label = `${group.remote ? "Remote" : "Local"} host ${group.label}, ${counts(group.rows).all} sessions${state ? `, ${state}` : ""}${busy ? `, ${busy}` : ""}, ${open ? "expanded" : "collapsed"}`;
+    const tally = counts(group.rows);
+    const label = `${group.remote ? "Remote" : "Local"} host ${group.label}, ${tally.all} sessions${state ? `, ${state}` : ""}${busy ? `, ${busy}` : ""}, ${open ? "expanded" : "collapsed"}`;
     const root = h_flex().id(`host-${group.key}`).flex_none().items_center()
       .role("button").accessibility_label(label).cursor_pointer()
       .tooltip(`${group.remote ? "Remote host" : "Local machine"}: ${group.label}${KIND_ICON[kind] ? ` · ${kind}` : ""}${state ? ` · ${state}` : ""}${busy ? `\n${busy}` : ""}`)
       .on_click((_e, cx) => this.toggle(group.key, cx));
     if (compact) return root.flex_col().py(3).gap(2).justify_center().when(!first, el => el.mt(4).border_t(1).border_color(t.border))
       .child(glyph(icon, 14).text_color(color)).child(add);
-    const summary = open ? [] : this.summary(t, group);
+    const summary = open ? [] : this.summary(t, group, tally);
     // The figures take the room the name leaves, and go when there is too little (the tooltip
     // keeps them). Roughly: the padding, chevron and icon; the name and its tag; the summary,
     // count and buttons at the end.
@@ -1336,7 +1366,7 @@ export default class AgentSidebar extends View {
               .child(div().min_w(19).text_size(10).text_color(tones[f.level]).child(f.text)))))))
         .when(Boolean(state), el => el.child(div().text_size(10).text_color(group.layout === "loading" ? t.muted : t.blocked).child(state))))
       .children(summary)
-      .child(div().flex_none().min_w(14).text_size(10.5).text_color(t.muted).text_right().child(String(counts(group.rows).all)))
+      .child(div().flex_none().min_w(14).text_size(10.5).text_color(t.muted).text_right().child(String(tally.all)))
       .when(Boolean(space), el => el.child(space))
       .child(add);
   }
@@ -1347,9 +1377,9 @@ export default class AgentSidebar extends View {
   }
 
   // The machine's last reading, while the figures are on and it is fresh.
-  statsOf(group) {
+  statsOf(group, now = Date.now()) {
     const reading = this.cfg.stats ? this.stats.get(group.name ?? null)?.reading : null;
-    return reading && Date.now() - reading.at <= STATS_STALE_MS ? reading : null;
+    return reading && now - reading.at <= STATS_STALE_MS ? reading : null;
   }
 
   newSpaceButton(t, group, size = 22) {
@@ -1391,8 +1421,10 @@ export default class AgentSidebar extends View {
     const hosts = this.x.machines();
     const now = Date.now();
     const shownPanes = this.x.panes();
+    const allTerminals = this.x.terminals();
+    const allSpaces = this.x.spaces();
     const placed = new Set(shownPanes.filter(pane => pane.terminal).map(pane => pane.terminal));
-    const built = build({ agents: this.x.agents(), terminals: this.x.terminals(), panes: shownPanes, spaces: this.x.spaces(), machines: hosts, focused: this.x.focused(), work: this.work, names: this.x.shared(NAMES_KEY) ?? {}, hide: cfg.hiddenLabels, now });
+    const built = build({ agents: this.x.agents(), terminals: allTerminals, panes: shownPanes, spaces: allSpaces, machines: hosts, focused: this.x.focused(), work: this.work, names: this.x.shared(NAMES_KEY) ?? {}, hide: cfg.hiddenLabels, now });
     for (const address of this.parked) if (placed.has(address) || !built.some(row => row.address === address)) this.parked.delete(address);
     const staying = new Set([...this.pending.map(move => move.address), ...this.parked]);
     const all = holdDone(dropLeaving(built, this.leaving, this.placed, placed, now, staying), this.shown ?? new Map());
@@ -1408,9 +1440,13 @@ export default class AgentSidebar extends View {
     this.reported = reported;
     this.rows = all;
     // Sessions whose terminal is gone from a machine that answers have ended: kept to reopen.
-    const gone = ended(this.known, new Set(this.x.terminals().filter(terminal => terminal.state === "live").map(terminal => terminal.address)),
+    const gone = ended(this.known, new Set(allTerminals.filter(terminal => terminal.state === "live").map(terminal => terminal.address)),
       new Set(hosts.filter(host => host.layout === "ready").map(host => host.name ?? null)));
-    if (gone.length) setShared(CLOSED_KEY, gone.reduce((list, seen) => remember(list, seen, now), this.x.shared(CLOSED_KEY) ?? []));
+    let savedClosed = null;
+    if (gone.length) {
+      savedClosed = gone.reduce((list, seen) => remember(list, seen, now), this.x.shared(CLOSED_KEY) ?? []);
+      setShared(CLOSED_KEY, savedClosed);
+    }
     for (const row of all) if (row.kind === "agent" && !row.inner && row.available && row.session) this.known.set(row.address, { title: row.title, cwd: row.cwd, machine: row.machine, session: row.session });
     if (this.replying && !canReply(all.find(row => row.address === this.replying))) this.replying = null;
     if (this.renaming && !canRename(all.find(row => row.address === this.renaming))) this.renaming = null;
@@ -1421,16 +1457,20 @@ export default class AgentSidebar extends View {
     // Sessions move between spaces, so choosing where shows the spaces whatever the grouping.
     if (this.moving && !this.moving.addresses.some(address => all.some(row => row.address === address))) this.moving = null;
     // Claude's suggestion is looked at as the spaces it would make: the same list, as it would be.
-    const preview = this.plan && this.plan !== "asking" ? previewOf(listed, this.x.spaces(), this.plan, this.skip) : null;
+    const preview = this.plan && this.plan !== "asking" ? previewOf(listed, allSpaces, this.plan, this.skip) : null;
     this.preview = preview;
-    this.bySpace = this.groupBy() === "space" || Boolean(this.moving) || Boolean(preview);
-    this.byProject = !this.bySpace && this.groupBy() === "project";
-    const sections = groups(preview ? preview.rows : listed, hosts, this.bySpace ? "space" : this.byProject ? "project" : "status", preview ? preview.spaces : this.x.spaces())
+    const grouping = this.groupBy();
+    this.bySpace = grouping === "space" || Boolean(this.moving) || Boolean(preview);
+    this.byProject = !this.bySpace && grouping === "project";
+    this.allSpaces = allSpaces;
+    this.spaceColors = this.bySpace ? this.x.shared("space.colors") ?? {} : null;
+    const sections = groups(preview ? preview.rows : listed, hosts, this.bySpace ? "space" : this.byProject ? "project" : "status", preview ? preview.spaces : allSpaces)
       .filter(group => cfg.away || !isAway(group));
     const compact = this.width < RAIL;
     this.expanded = this.x.shared(DENSITY_KEY) === "expanded";
     // Only this computer: no host heading, which would only repeat it. Its + moves to the title bar.
     this.single = !hosts.some(host => host.name != null);
+    this.hostKinds = this.single ? null : this.x.shared(KINDS_KEY) ?? {};
     // The machines whose heading shows, for askStats: their figures go beside the name, or only
     // into its tooltip when the name leaves no room.
     this.headed = this.single || compact ? [] : sections.filter(group => !group.flat && !isAway(group) && group.layout === "ready").map(group => group.name ?? null);
@@ -1467,12 +1507,12 @@ export default class AgentSidebar extends View {
     sections.forEach((group, i) => {
       // By project there is one list for every machine, under no heading.
       const headed = !this.single && !group.flat;
-      if (headed) push(this.host(t, group, compact, i === 0, i === firstAway), `host:${group.key}`, hostHeight(group, i === 0, i === firstAway));
+      if (headed) push(this.host(t, group, compact, i === 0, i === firstAway, now), `host:${group.key}`, hostHeight(group, i === 0, i === firstAway));
       // A host folded back when there were several must not hide everything now.
       if (headed && !this.hostOpen(group)) return;
       if (compact) {
         // Sub-agents stay in their session's tooltip: in a rail they would pass for sessions.
-        for (const row of group.rows) if (!row.inner) add(row, this.railRow(t, row));
+        for (const row of group.rows) if (!row.inner) add(row, this.railRow(t, row, now));
         return;
       }
       for (const [j, section] of group.sections.entries()) {
@@ -1499,15 +1539,29 @@ export default class AgentSidebar extends View {
       // Under everything, and only when there is something to close, or to reopen.
       const old = cfg.cleanup ? stale(all, now, cfg.cleanupDays * STALE_SESSION_MS) : [];
       if (old.length) children.push(this.cleanUp(t, old));
-      const closed = (this.x.shared(CLOSED_KEY) ?? []).filter(entry => !all.some(row => row.session === entry.session)
-        && hosts.some(host => (host.name ?? null) === (entry.machine ?? null)));
-      if (cfg.closed && closed.length) children.push(...this.closedList(t, closed, now));
+      if (cfg.closed) {
+        const storedClosed = savedClosed ?? this.x.shared(CLOSED_KEY) ?? [];
+        if (storedClosed.length) {
+          const liveSessions = new Set(all.map(row => row.session).filter(Boolean));
+          const hostNames = new Set(hosts.map(host => host.name ?? null));
+          const closed = storedClosed.filter(entry => !liveSessions.has(entry.session) && hostNames.has(entry.machine ?? null));
+          if (closed.length) children.push(...this.closedList(t, closed, now));
+        }
+      }
     }
-    setAgentOrder(this.visible.filter(r => r.kind === "agent" && !r.inner).map(r => r.address));
+    const order = this.visible.filter(r => r.kind === "agent" && !r.inner).map(r => r.address);
+    const orderKey = order.join("\0");
+    if (orderKey !== this.lastOrder) {
+      this.lastOrder = orderKey;
+      setAgentOrder(order);
+    }
     // Drawn at their start: the next frame draws them at their end.
-    let started = false;
-    for (const change of [...this.fresh.values(), ...this.moves.values()]) if (change.step === 0) { change.step = 1; started = true; }
-    if (started) this.pulse?.();
+    if (this.fresh.size || this.moves.size) {
+      let started = false;
+      for (const change of this.fresh.values()) if (change.step === 0) { change.step = 1; started = true; }
+      for (const change of this.moves.values()) if (change.step === 0) { change.step = 1; started = true; }
+      if (started) this.pulse?.();
+    }
     const fold = sidebarButton("agent-sidebar", this.width, { expandId: "expand-agents" });
     return v_flex().id("agent-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .track_focus(this.handle)

@@ -2101,3 +2101,60 @@ test("row action buttons do not start a drag, and a released mouse never trigger
   root.props.on_mouse_up[1](null, h.cx);
   assert.equal(h.view.drag, null);
 });
+
+test("folding or unfolding a host, section or away host updates immediately without slides, pulse or settled mark transitions", () => {
+  const h = setup();
+  h.state.machines.push({ name: "away", layout: "unavailable" });
+  h.state.terminals.push(
+    { address: "t2", state: "live", status: "working", title: "Busy", program: { name: "Claude", agent: true } },
+    { address: "away/t1", state: "live", status: "idle", title: "Offline", program: { name: "Claude", agent: true } },
+  );
+  let pulses = 0;
+  h.view.pulse = () => pulses++;
+  let root = h.view.render();
+  // Settled marks register no transitions until a row's status actually changes.
+  assert.equal(findStart(root, "mark-t1-").props.transition, undefined);
+  assert.equal(pulses, 0);
+  // Collapsing and uncollapsing a host clears slides and never pulses.
+  find(root, "host-local").props.on_click(null, h.cx);
+  root = h.view.render();
+  assert.equal(findStart(root, "slide-"), null);
+  assert.equal(pulses, 0);
+  find(root, "host-local").props.on_click(null, h.cx);
+  root = h.view.render();
+  assert.equal(findStart(root, "slide-"), null);
+  assert.equal(pulses, 0);
+  // Folding a section and revealing an away host also skip slides.
+  find(root, "section-local:working").props.on_click(null, h.cx);
+  root = h.view.render();
+  assert.equal(findStart(root, "slide-"), null);
+  find(root, "host-remote:away").props.on_click(null, h.cx);
+  root = h.view.render();
+  assert.equal(findStart(root, "slide-"), null);
+  assert.equal(pulses, 0);
+});
+
+test("render reads Herdr snapshots once per render and ignores no-op hover events", () => {
+  const h = setup();
+  for (let i = 2; i <= 20; i++) h.state.terminals.push({ address: `t${i}`, state: "live", status: "idle", title: `Task ${i}`, program: { name: "Claude", agent: true } });
+  let spaceReads = 0;
+  let terminalReads = 0;
+  const origSpaces = h.view.x.spaces;
+  const origTerminals = h.view.x.terminals;
+  h.view.x.spaces = () => { spaceReads++; return origSpaces(); };
+  h.view.x.terminals = () => { terminalReads++; return origTerminals(); };
+  const root = h.view.render();
+  assert.equal(spaceReads, 1);
+  assert.equal(terminalReads, 1);
+  // Leaving an unhovered row or hovering the same row twice does not trigger redundant redraws.
+  let notifies = 0;
+  const cx = { ...h.cx, notify() { notifies++; } };
+  find(root, "agent-t1").props.on_hover(false, cx);
+  assert.equal(notifies, 0);
+  find(root, "agent-t1").props.on_hover(true, cx);
+  assert.equal(notifies, 1);
+  find(root, "agent-t1").props.on_hover(true, cx);
+  assert.equal(notifies, 1);
+  find(root, "agent-t2").props.on_hover(false, cx);
+  assert.equal(notifies, 1);
+});
