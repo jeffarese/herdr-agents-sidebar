@@ -1,5 +1,5 @@
 import { sidebarButton } from "./sidebar-rail.js";
-import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, closeOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
 import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText } from "./model.js";
@@ -98,9 +98,17 @@ const SLIDE = { duration: 300, easing: "ease-out" };
 // Something new in a list that was already shown fades in where it lands.
 const ENTER = { duration: 240, easing: "ease-out" };
 const SLIDE_MS = 700;
-// Pointing at a row draws no background: its text brightens, and a band of light crosses it
-// once, left to right.
-const SHINE = { width: 120, duration: 650, easing: "ease-out", light: "#ffffff16" };
+// Pointing at a row draws no background: its title brightens, and light runs through the
+// title's letters, left to right, again and again while the pointer stays. `sweep` ms to cross,
+// then a rest until `period`; `frame` ms between redraws; `layers` from the widest and faintest.
+const SHIMMER = { sweep: 1800, period: 2600, frame: 40, layers: [[56, 0.35], [30, 0.7], [12, 1]] };
+// A color between two "#rrggbb" ones (`by` 0..1 toward `to`), else `to`.
+const mix = (from, to, by) => {
+  const a = /^#([0-9a-f]{6})/i.exec(String(from)), b = /^#([0-9a-f]{6})/i.exec(String(to));
+  if (!a || !b) return to;
+  const channel = i => Math.round(parseInt(a[1].slice(i, i + 2), 16) * (1 - by) + parseInt(b[1].slice(i, i + 2), 16) * by).toString(16).padStart(2, "0");
+  return `#${channel(0)}${channel(2)}${channel(4)}`;
+};
 // Near enough to CSS ease-out (cubic-bezier(0, 0, 0.58, 1)) to say where a slide has got to.
 const easeOut = p => p >= 1 ? 1 : p <= 0 ? 0 : 1 - (1 - p) ** 2.2;
 const HEIGHT = { host: 30, hostState: 10, hostGap: 14, away: 24, section: 22, sectionGap: 6, folder: 20, empty: 29 };
@@ -191,6 +199,16 @@ export default class AgentSidebar extends View {
     this.placed = new Set();
     // A transition runs from what one render shows to what the next one does: a change is drawn
     // at its start, and this redraws it a frame later at its end.
+    // While a title shimmers (shimmerLayers), it is redrawn every SHIMMER.frame ms.
+    cx.spawn(async cx => {
+      for (;;) {
+        await new Promise(resolve => { this.wakeShimmer = resolve; });
+        while (this.shimmer) {
+          await cx.sleep(SHIMMER.frame);
+          cx.notify();
+        }
+      }
+    });
     cx.spawn(async cx => {
       for (;;) {
         await new Promise(resolve => { this.pulse = resolve; });
@@ -1052,22 +1070,20 @@ export default class AgentSidebar extends View {
       .when(Boolean(context), el => el.child(div().child("·")).child(div().child(context)));
   }
 
-  // The band of light that crosses a row once when the pointer comes onto it: a gradient up to
-  // the light and back, drawn natively, from just before the row's start to past its end.
-  shineBand(row) {
-    const shine = this.shine;
-    if (!shine || shine.address !== row.address || Date.now() - shine.at > SHINE.duration + 100) return null;
-    const half = (from, to) => {
-      const paint = globalThis.window?.paint_path;
-      const layer = div().w(SHINE.width / 2).h_full().flex_none();
-      if (typeof paint !== "function") return layer;
-      const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-      return layer.relative().child(paint(rect, Background.linear_gradient(90, Background.stop(from, 0), Background.stop(to, 1))).absolute().top(0).left(0).size_full());
-    };
-    const end = Number.isFinite(this.width) ? this.width : 400;
-    return h_flex().id(`shine-${row.address}-${shine.at}`).absolute().top(0).bottom(0)
-      .left(shine.step === 0 ? -SHINE.width : end).transition("left", { duration: SHINE.duration, easing: SHINE.easing })
-      .child(half("#ffffff00", SHINE.light)).child(half(SHINE.light, "#ffffff00"));
+  // Light running through a title's letters: the same text again in brighter colors, each seen
+  // through a window that crosses the title, the narrowest and brightest in the middle. The
+  // copies are drawn where the title's own text is, so only their color shows.
+  shimmerLayers(row, base, now = Date.now()) {
+    const lit = this.shimmer;
+    const width = this.titleWidth;
+    if (!lit || lit.address !== row.address || !(width > 0)) return [];
+    const p = ((now - lit.at) % SHIMMER.period) / SHIMMER.sweep;
+    if (p >= 1) return [];
+    const reach = SHIMMER.layers[0][0];
+    const x = -reach / 2 + p * (width + reach);
+    return SHIMMER.layers.map(([w, by], i) => div().id(`shimmer-${row.address}-${i}`).absolute().top(0).bottom(0)
+      .left(x - w / 2).w(w).overflow_hidden()
+      .child(div().absolute().top(0).left(w / 2 - x).w(width).truncate().text_color(mix(base, "#ffffff", by)).child(row.title)));
   }
 
   // On hover, only the close: over the row's end, where its status mark is, so nothing in the
@@ -1111,7 +1127,6 @@ export default class AgentSidebar extends View {
     // The armed Close is wider than the ✕: what it would cover steps aside, in place.
     const armedHere = closing && this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
     const pointed = this.pointed === row.address;
-    const band = this.shineBand(row);
     const quiet = row.kind === "agent" && (row.status === "idle" || row.status === "unknown") && !on;
     // Where it works: a sub-agent's kind, else its folder. On the second line when expanded;
     // otherwise beside the title, unless a folder heading says it, the title already does, or
@@ -1184,9 +1199,16 @@ export default class AgentSidebar extends View {
       ? div().id(`tint-${row.address}-${fresh.at}`).absolute().inset_0().rounded(6).bg(t[fresh.to] + "24")
         .opacity(fresh.step === 0 ? 1 : 0).transition("opacity", TINT_OUT)
       : null;
-    const title = div().min_w(0).truncate().text_size(12.5)
-      .text_color(pointed && row.available ? t.foreground : quiet || !row.available ? t.muted : t.foreground)
-      .when(on, el => el.font_medium()).child(row.title);
+    const titleColor = pointed && row.available ? t.foreground : quiet || !row.available ? t.muted : t.foreground;
+    const lit = this.shimmer?.address === row.address;
+    const title = div().id(`title-${row.address}`).min_w(0).truncate().text_size(12.5).text_color(titleColor)
+      .when(on, el => el.font_medium()).child(row.title)
+      .when(lit, el => el.relative()
+        .on_size_change((size, cx) => {
+          const width = size.width / Number(settings().zoom ?? 1);
+          if (this.shimmer?.address === row.address && this.titleWidth !== width) { this.titleWidth = width; cx?.notify?.(); }
+        })
+        .children(this.shimmerLayers(row, titleColor)));
     const text = expanded
       ? v_flex().flex_1().min_w(0).gap(1)
         .child(title)
@@ -1207,8 +1229,10 @@ export default class AgentSidebar extends View {
         const pointed = this.pointed;
         if (inside && pointed !== row.address) {
           this.pointed = row.address;
-          if (this.cfg.animations && row.available) this.shine = { address: row.address, at: Date.now(), step: 0 };
-        } else if (!inside && pointed === row.address) this.pointed = null;
+          this.shimmer = this.cfg.animations && row.available ? { address: row.address, at: Date.now() } : null;
+          this.titleWidth = 0;
+          if (this.shimmer) this.wakeShimmer?.();
+        } else if (!inside && pointed === row.address) { this.pointed = null; this.shimmer = null; }
         const before = this.hovered;
         const armed = this.armed;
         if (inside) { if (row.available && !row.inner) this.hovered = row.address; }
@@ -1232,7 +1256,6 @@ export default class AgentSidebar extends View {
       .on_mouse_up("left", (_e, cx) => this.release(cx, null, null, row))
       .when(this.moving?.addresses.includes(row.address) || this.pending.some(move => move.address === row.address), el => el.opacity(0.5))
       .when(Boolean(tint), el => el.child(tint))
-      .when(Boolean(band), el => el.child(band))
       // One line joins a session's sub-agents: down from under its icon, with a branch to each
       // one's icon and a rounded corner at the last.
       .when(depth > 0, el => {
@@ -1618,9 +1641,8 @@ export default class AgentSidebar extends View {
       setAgentOrder(order);
     }
     // Drawn at their start: the next frame draws them at their end.
-    if (this.fresh.size || this.moves.size || this.shine?.step === 0) {
+    if (this.fresh.size || this.moves.size) {
       let started = false;
-      if (this.shine?.step === 0) { this.shine.step = 1; started = true; }
       for (const change of this.fresh.values()) if (change.step === 0) { change.step = 1; started = true; }
       for (const change of this.moves.values()) if (change.step === 0) { change.step = 1; started = true; }
       if (started) this.pulse?.();

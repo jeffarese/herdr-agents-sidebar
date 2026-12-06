@@ -74,7 +74,8 @@ function setup(initial = {}, saved = {}) {
     View: class {}, div: el, svg: path => el().src(path), image: el, h_flex: el, v_flex: el,
     InputState: { new: makeInput }, Input: { new: el }, ScrollHandle: { new: () => ({ scroll_to_item(i) { scrollTo = i; } }) },
     ...Object.fromEntries(Object.keys(state).map(k => [k, () => state[k]])),
-    focused: () => state.focused, theme: () => new Proxy({}, { get: (_, key) => typeof key === "string" ? `#${key}` : undefined }), // each color names its key settings: () => ({ zoom: 1 }),
+    focused: () => state.focused, theme: () => new Proxy({}, { get: (_, key) => typeof key === "string" ? `#${key}` : undefined }), // each color names its key
+    settings: () => ({ zoom: 1 }),
     run: (name, args) => commands.push({ name, args }), setAgentOrder: addresses => { order = addresses; }, nextCommand: () => new Promise(() => {}),
     openOverlay: spec => overlays.push(spec), closeOverlay() {}, props: () => initial.launcher || initial.settings ? { ...initial, overlay: "popup" } : initial, knownAgents: async () => agentList,
     home: () => "/Users/me", pickFolder: async () => picked, window: () => ({ platform: "macos" }),
@@ -1025,30 +1026,40 @@ test("a change in the middle of a slide goes on from where the row is drawn, not
   assert.ok(Math.abs(back) < 3, `starts at ${back}, where it is drawn`);
 });
 
-test("pointing at a row draws no background: its text brightens and a band of light crosses it once", () => {
+test("pointing at a row draws no background: its title brightens and light runs through its letters, again and again", () => {
   const h = setup();
   h.state.focused = null; // idle and not the one you are in: quiet, its title muted until pointed at
   let row = find(h.view.render(), "agent-t1");
   assert.equal(row.props.hover, undefined);
-  const title = r => r.nodes.flatMap(n => n.nodes ?? []).find(n => n.nodes?.includes?.("Local task"));
-  assert.equal(title(row).props.text_color, "#muted");
+  assert.equal(find(row, "title-t1").props.text_color, "#muted");
   row.props.on_hover(true, h.cx);
-  row = find(h.view.render(), "agent-t1");
-  assert.equal(title(row).props.text_color, "#foreground");
-  // Drawn before the row's start, then past its end on the next frame, with a transition.
-  const band = r => r.nodes.find(n => String(n.props?.id).startsWith("shine-t1-"));
-  assert.equal(band(row).props.left, -120);
-  assert.equal(band(row).props.transition[0], "left");
-  assert.ok(band(find(h.view.render(), "agent-t1")).props.left > 0);
-  // Pointing again at the same row starts nothing; motion off, no band at all.
-  const at = h.view.shine.at;
-  find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
-  assert.equal(h.view.shine.at, at);
-  h.sharedState["agent-sidebar.settings"] = { animations: false };
+  let title = find(h.view.render(), "title-t1");
+  assert.equal(title.props.text_color, "#foreground");
+  // Its width measured, the light is drawn: copies of the title seen through narrow windows,
+  // each copy placed back where the title's own text is.
+  title.props.on_size_change({ width: 200 }, h.cx);
+  h.view.shimmer.at = Date.now() - 900; // half way across
+  title = find(h.view.render(), "title-t1");
+  const layers = [0, 1, 2].map(i => find(title, `shimmer-t1-${i}`));
+  assert.ok(layers.every(Boolean));
+  for (const layer of layers) {
+    const copy = layer.nodes[0];
+    assert.equal(copy.nodes[0], "Local task");
+    assert.equal(copy.props.w, 200);
+    assert.ok(Math.abs(layer.props.left + copy.props.left) < 1e-9);
+  }
+  assert.ok(layers[0].props.left > 0 && layers[0].props.left < 200);
+  // Between sweeps it rests, then goes again: a loop.
+  h.view.shimmer.at = Date.now() - 2200;
+  assert.equal(find(find(h.view.render(), "title-t1"), "shimmer-t1-0"), null);
+  h.view.shimmer.at = Date.now() - 2600 - 900;
+  assert.ok(find(find(h.view.render(), "title-t1"), "shimmer-t1-0"));
+  // Leaving stops it; with motion off it never starts.
   find(h.view.render(), "agent-t1").props.on_hover(false, h.cx);
-  h.view.shine = null;
+  assert.equal(h.view.shimmer, null);
+  h.sharedState["agent-sidebar.settings"] = { animations: false };
   find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
-  assert.equal(band(find(h.view.render(), "agent-t1")), undefined);
+  assert.equal(h.view.shimmer, null);
 });
 
 test("closing keeps the row until Herdr drops its pane: a close Herdr asks about, then cancelled, never hides it", () => {
