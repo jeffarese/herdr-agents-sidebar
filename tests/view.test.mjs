@@ -1025,6 +1025,32 @@ test("a change in the middle of a slide goes on from where the row is drawn, not
   assert.ok(Math.abs(back) < 3, `starts at ${back}, where it is drawn`);
 });
 
+test("pointing at a row draws no background: its text brightens and a band of light crosses it once", () => {
+  const h = setup();
+  h.state.focused = null; // idle and not the one you are in: quiet, its title muted until pointed at
+  let row = find(h.view.render(), "agent-t1");
+  assert.equal(row.props.hover, undefined);
+  const title = r => r.nodes.flatMap(n => n.nodes ?? []).find(n => n.nodes?.includes?.("Local task"));
+  assert.equal(title(row).props.text_color, "#muted");
+  row.props.on_hover(true, h.cx);
+  row = find(h.view.render(), "agent-t1");
+  assert.equal(title(row).props.text_color, "#foreground");
+  // Drawn before the row's start, then past its end on the next frame, with a transition.
+  const band = r => r.nodes.find(n => String(n.props?.id).startsWith("shine-t1-"));
+  assert.equal(band(row).props.left, -120);
+  assert.equal(band(row).props.transition[0], "left");
+  assert.ok(band(find(h.view.render(), "agent-t1")).props.left > 0);
+  // Pointing again at the same row starts nothing; motion off, no band at all.
+  const at = h.view.shine.at;
+  find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
+  assert.equal(h.view.shine.at, at);
+  h.sharedState["agent-sidebar.settings"] = { animations: false };
+  find(h.view.render(), "agent-t1").props.on_hover(false, h.cx);
+  h.view.shine = null;
+  find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
+  assert.equal(band(find(h.view.render(), "agent-t1")), undefined);
+});
+
 test("closing keeps the row until Herdr drops its pane: a close Herdr asks about, then cancelled, never hides it", () => {
   const h = setup();
   h.state.panes = [{ pane: "p1", tab: "a1", terminal: "t1", cwd: "/x" }];

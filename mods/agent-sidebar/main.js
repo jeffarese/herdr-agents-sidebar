@@ -1,5 +1,5 @@
 import { sidebarButton } from "./sidebar-rail.js";
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, closeOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
 import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText } from "./model.js";
@@ -98,6 +98,9 @@ const SLIDE = { duration: 300, easing: "ease-out" };
 // Something new in a list that was already shown fades in where it lands.
 const ENTER = { duration: 240, easing: "ease-out" };
 const SLIDE_MS = 700;
+// Pointing at a row draws no background: its text brightens, and a band of light crosses it
+// once, left to right.
+const SHINE = { width: 120, duration: 650, easing: "ease-out", light: "#ffffff16" };
 // Near enough to CSS ease-out (cubic-bezier(0, 0, 0.58, 1)) to say where a slide has got to.
 const easeOut = p => p >= 1 ? 1 : p <= 0 ? 0 : 1 - (1 - p) ** 2.2;
 const HEIGHT = { host: 30, hostState: 10, hostGap: 14, away: 24, section: 22, sectionGap: 6, folder: 20, empty: 29 };
@@ -1049,13 +1052,29 @@ export default class AgentSidebar extends View {
       .when(Boolean(context), el => el.child(div().child("·")).child(div().child(context)));
   }
 
+  // The band of light that crosses a row once when the pointer comes onto it: a gradient up to
+  // the light and back, drawn natively, from just before the row's start to past its end.
+  shineBand(row) {
+    const shine = this.shine;
+    if (!shine || shine.address !== row.address || Date.now() - shine.at > SHINE.duration + 100) return null;
+    const half = (from, to) => {
+      const paint = globalThis.window?.paint_path;
+      const layer = div().w(SHINE.width / 2).h_full().flex_none();
+      if (typeof paint !== "function") return layer;
+      const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+      return layer.relative().child(paint(rect, Background.linear_gradient(90, Background.stop(from, 0), Background.stop(to, 1))).absolute().top(0).left(0).size_full());
+    };
+    const end = Number.isFinite(this.width) ? this.width : 400;
+    return h_flex().id(`shine-${row.address}-${shine.at}`).absolute().top(0).bottom(0)
+      .left(shine.step === 0 ? -SHINE.width : end).transition("left", { duration: SHINE.duration, easing: SHINE.easing })
+      .child(half("#ffffff00", SHINE.light)).child(half(SHINE.light, "#ffffff00"));
+  }
+
   // On hover, only the close: over the row's end, where its status mark is, so nothing in the
   // row moves. Its other actions are on a right-click (rowMenu()).
   // Closing takes two deliberate clicks: the first turns ✕ into a red Close, the second closes.
   // A stray click, or a double click, on a row's right end never ends a session.
-  // `lit`: the row's own background (selected, or hovered), drawn over the chrome so the wider
-  // armed Close covers what is under it in the same color.
-  hoverClose(t, row, lit) {
+  hoverClose(t, row) {
     const armed = this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
     const close = div().id(`close-${row.address}`).h(18).flex_none().rounded(4).flex().items_center().justify_center()
       .role("button").accessibility_label(armed ? `Click again to close ${row.title}` : `Close ${row.title}`)
@@ -1073,8 +1092,7 @@ export default class AgentSidebar extends View {
         }
         cx.notify();
       });
-    return h_flex().absolute().top(0).bottom(0).right(4).items_center()
-      .child(div().rounded(4).when(armed, el => el.bg(t.chrome)).child(div().rounded(4).when(armed, el => el.bg(lit)).child(close)));
+    return h_flex().absolute().top(0).bottom(0).right(4).items_center().child(close);
   }
 
   // `grouped`: under a folder heading, which already says where it works.
@@ -1090,6 +1108,10 @@ export default class AgentSidebar extends View {
     const stays = Boolean(this.preview) && this.skip.has(row.address);
     const pinning = hovered && !row.inner && !this.preview;
     const closing = pinning && Boolean(closeAction(row));
+    // The armed Close is wider than the ✕: what it would cover steps aside, in place.
+    const armedHere = closing && this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
+    const pointed = this.pointed === row.address;
+    const band = this.shineBand(row);
     const quiet = row.kind === "agent" && (row.status === "idle" || row.status === "unknown") && !on;
     // Where it works: a sub-agent's kind, else its folder. On the second line when expanded;
     // otherwise beside the title, unless a folder heading says it, the title already does, or
@@ -1163,7 +1185,7 @@ export default class AgentSidebar extends View {
         .opacity(fresh.step === 0 ? 1 : 0).transition("opacity", TINT_OUT)
       : null;
     const title = div().min_w(0).truncate().text_size(12.5)
-      .text_color(quiet || !row.available ? t.muted : t.foreground)
+      .text_color(pointed && row.available ? t.foreground : quiet || !row.available ? t.muted : t.foreground)
       .when(on, el => el.font_medium()).child(row.title);
     const text = expanded
       ? v_flex().flex_1().min_w(0).gap(1)
@@ -1177,18 +1199,22 @@ export default class AgentSidebar extends View {
         .when(Boolean(detail), el => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(detail)));
     return h_flex().id(`agent-${row.address}`).h(expanded ? ROW.expanded : ROW.compact).flex_none().min_w(0)
       .role("list_box_option").aria_selected(on || picked).accessibility_label(tip)
-      .relative().rounded(6)
+      .relative().rounded(6).overflow_hidden()
       .pl(indent).pr(6).gap(8).items_center()
       .when(row.available, el => el.cursor_pointer())
       .when(on || picked, el => el.bg(t.selected))
-      .when(!on && !picked, el => el.hover(s => s.bg(t.hover)))
       .on_hover((inside, cx) => {
+        const pointed = this.pointed;
+        if (inside && pointed !== row.address) {
+          this.pointed = row.address;
+          if (this.cfg.animations && row.available) this.shine = { address: row.address, at: Date.now(), step: 0 };
+        } else if (!inside && pointed === row.address) this.pointed = null;
         const before = this.hovered;
         const armed = this.armed;
         if (inside) { if (row.available && !row.inner) this.hovered = row.address; }
         else if (this.hovered === row.address) this.hovered = null;
         if (!inside && this.armed?.address === row.address) this.armed = null;
-        if (this.hovered !== before || this.armed !== armed) cx.notify();
+        if (this.hovered !== before || this.armed !== armed || this.pointed !== pointed) cx.notify();
       })
       .tooltip(leaves !== undefined ? `Would move here from ${leaves} · click to leave it there` : stays ? "Stays where it is · click to move it after all" : tip)
       .on_click((_e, cx) => {
@@ -1206,6 +1232,7 @@ export default class AgentSidebar extends View {
       .on_mouse_up("left", (_e, cx) => this.release(cx, null, null, row))
       .when(this.moving?.addresses.includes(row.address) || this.pending.some(move => move.address === row.address), el => el.opacity(0.5))
       .when(Boolean(tint), el => el.child(tint))
+      .when(Boolean(band), el => el.child(band))
       // One line joins a session's sub-agents: down from under its icon, with a branch to each
       // one's icon and a rounded corner at the last.
       .when(depth > 0, el => {
@@ -1229,10 +1256,10 @@ export default class AgentSidebar extends View {
       .when(!expanded && Boolean(elsewhere), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(elsewhere)))
       .when(leaves !== undefined, el => el.child(div().id(`moves-${row.address}`).flex_none().max_w(110).truncate().text_size(10.5).text_color(t.accent).child(`from ${leaves}`)))
       .when(stays, el => el.child(div().id(`stays-${row.address}`).flex_none().text_size(10.5).text_color(t.dim).child("stays")))
-      .when(!expanded && Boolean(uses) && leaves === undefined && !stays, el => el.child(uses))
-      .when(Boolean(age), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(age)))
+      .when(!expanded && Boolean(uses) && leaves === undefined && !stays, el => el.child(uses.when(armedHere, u => u.opacity(0))))
+      .when(Boolean(age), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).when(armedHere, a => a.opacity(0)).child(age)))
       .child(this.mark(t, row, section).when(closing, el => el.opacity(0)))
-      .when(closing, el => el.child(this.hoverClose(t, row, on || picked ? t.selected : t.hover)))
+      .when(closing, el => el.child(this.hoverClose(t, row)))
   }
 
   railRow(t, row, now = Date.now()) {
@@ -1241,7 +1268,7 @@ export default class AgentSidebar extends View {
     return h_flex().id(`agent-${row.address}`).h(28).flex_none().rounded(6).px(6).gap(4).items_center().justify_center()
       .role("list_box_option").aria_selected(row.focused).accessibility_label(tip)
       .when(row.available, el => el.cursor_pointer())
-      .when(row.focused, el => el.bg(t.selected)).when(!row.focused, el => el.hover(s => s.bg(t.hover)))
+      .when(row.focused, el => el.bg(t.selected))
       .tooltip(tip).on_click(() => this.open(row))
       .child(this.program(t, row, 17))
       .child(div().size(5).rounded(3).when(Boolean(color), el => el.bg(color))
@@ -1591,8 +1618,9 @@ export default class AgentSidebar extends View {
       setAgentOrder(order);
     }
     // Drawn at their start: the next frame draws them at their end.
-    if (this.fresh.size || this.moves.size) {
+    if (this.fresh.size || this.moves.size || this.shine?.step === 0) {
       let started = false;
+      if (this.shine?.step === 0) { this.shine.step = 1; started = true; }
       for (const change of this.fresh.values()) if (change.step === 0) { change.step = 1; started = true; }
       for (const change of this.moves.values()) if (change.step === 0) { change.step = 1; started = true; }
       if (started) this.pulse?.();
