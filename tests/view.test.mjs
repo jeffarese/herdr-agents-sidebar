@@ -1176,7 +1176,7 @@ test("grouped by space, each space is a heading with its sessions; every copy fo
   assert.ok(find(h.view.render(), "section-local:blocked"));
 });
 
-test("each reachable machine is asked once what it is, and its heading shows that kind's icon", async () => {
+test("each reachable machine is asked once what it is, and its heading shows its system's logo, else its kind's icon", async () => {
   const h = setup();
   h.state.machines.push({ name: "attic", layout: "unavailable" });
   const icon = id => glyphs(find(h.view.render(), id)).map(g => g.props.src.split("/").pop())[1]; // after the chevron
@@ -1190,6 +1190,13 @@ test("each reachable machine is asked once what it is, and its heading shows tha
   assert.deepEqual(h.sharedState["agent-sidebar.kinds"], { "": "laptop", work: "desktop" });
   assert.deepEqual([icon("host-local"), icon("host-remote:work")], ["laptop.svg", "computer.svg"]);
   assert.match(find(h.view.render(), "host-remote:work").props.tooltip, /work · desktop/);
+  // A machine that says what it runs shows that system's logo, a size smaller (it is filled),
+  // and says it in its tooltip; an older answer with no system keeps the kind's icon.
+  h.sharedState["agent-sidebar.systems"] = { "": "macos", work: "ubuntu" };
+  assert.deepEqual([icon("host-local"), icon("host-remote:work")], ["os-macos.svg", "os-ubuntu.svg"]);
+  assert.equal(glyphs(find(h.view.render(), "host-remote:work"))[1].props.size, 13);
+  assert.match(find(h.view.render(), "host-remote:work").props.tooltip, /work · Ubuntu desktop/);
+  h.sharedState["agent-sidebar.systems"] = {};
   // Asked once: not again.
   h.view.askKinds(() => answers++);
   assert.equal(h.execs.length, 2);

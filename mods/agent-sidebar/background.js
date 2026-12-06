@@ -255,24 +255,44 @@ unset IFS
 set +f
 `;
 
-// What kind of machine it is, for its icon. POSIX sh; prints laptop, desktop or server. A Mac
-// with a battery is a laptop, any other a desktop; elsewhere the chassis type decides, and a
-// machine that names none (a virtual one, a container) is a server unless it has a battery.
-export const KIND = `case $(uname -s 2>/dev/null) in
+// What kind of machine it is and what it runs, for its icon. POSIX sh; prints two words: laptop,
+// desktop or server, then macos, windows, a Linux distribution with a logo of its own (ubuntu,
+// debian, arch, fedora, unraid; else the one it is based on) or linux. A Mac with a battery is a laptop, any other a desktop;
+// elsewhere the chassis type decides, and a machine that names none (a virtual one, a
+// container) is a server unless it has a battery. Linux under Windows (WSL) is the Windows
+// computer it runs on.
+export const KIND = `os=linux
+case $(uname -s 2>/dev/null) in
   Darwin)
-    case $(sysctl -n hw.model 2>/dev/null) in MacBook*) echo laptop; exit 0 ;; esac
-    if pmset -g batt 2>/dev/null | grep -q InternalBattery; then echo laptop; else echo desktop; fi ;;
+    os=macos
+    case $(sysctl -n hw.model 2>/dev/null) in
+      MacBook*) kind=laptop ;;
+      *) if pmset -g batt 2>/dev/null | grep -q InternalBattery; then kind=laptop; else kind=desktop; fi ;;
+    esac ;;
   *)
+    case $(uname -s 2>/dev/null) in MINGW*|MSYS*|CYGWIN*) os=windows ;; esac
+    if grep -qi microsoft /proc/version 2>/dev/null; then os=windows
+    elif [ "$os" = linux ] && [ -r /etc/os-release ]; then
+      for id in $(. /etc/os-release 2>/dev/null; echo "$ID $ID_LIKE"); do
+        case $id in
+          ubuntu|debian|arch|fedora) os=$id; break ;;
+          unraid*) os=unraid; break ;;
+        esac
+      done
+    fi
     case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null) in
-      8|9|10|11|14|30|31|32) echo laptop ;;
-      3|4|5|6|7|13|15|16|35|36) echo desktop ;;
-      17|23|25|28|29) echo server ;;
-      *) if ls /sys/class/power_supply/BAT* >/dev/null 2>&1; then echo laptop; else echo server; fi ;;
+      8|9|10|11|14|30|31|32) kind=laptop ;;
+      3|4|5|6|7|13|15|16|35|36) kind=desktop ;;
+      17|23|25|28|29) kind=server ;;
+      *) if ls /sys/class/power_supply/BAT* >/dev/null 2>&1; then kind=laptop; else kind=server; fi ;;
     esac ;;
 esac
+echo "$kind $os"
 `;
 export const KINDS = ["laptop", "desktop", "server"];
-export const machineKind = output => KINDS.find(kind => kind === String(output ?? "").trim()) ?? null;
+export const SYSTEMS = ["macos", "windows", "ubuntu", "debian", "arch", "fedora", "unraid", "linux"];
+export const machineKind = output => KINDS.find(kind => kind === String(output ?? "").trim().split(/\s+/)[0]) ?? null;
+export const machineOs = output => SYSTEMS.find(os => os === String(output ?? "").trim().split(/\s+/)[1]) ?? null;
 
 // How busy a machine is, for its heading. POSIX sh; prints one line,
 //   U <cpu %|-> <memory used> <memory> <pressure %|-> <disk used> <disk>   (sizes in bytes)

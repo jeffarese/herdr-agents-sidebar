@@ -204,10 +204,13 @@ organize the spaces, which sends Anthropic or OpenAI the sessions' titles, folde
 and space names. Every half minute `git diff --shortstat` is run in each session's folder, without
 taking git's optional locks.
 
-Once at each start, another script of a few lines asks each machine what it is (`uname`, and
-on a Mac `sysctl hw.model` and `pmset -g batt`; elsewhere the chassis type under `/sys`), so
-its heading can show a laptop, a desktop or a server. The answer, one word, is kept in Herdr's
-shared state. It changes nothing either.
+Once at each start, another script of a few lines asks each machine what it is and what it
+runs (`uname`, and on a Mac `sysctl hw.model` and `pmset -g batt`; elsewhere the chassis type
+under `/sys` and `/etc/os-release`), so its heading can show the logo of its system: macOS,
+Windows (WSL included), Ubuntu, Debian, Arch, Fedora, Unraid (or the one a distribution is based
+on), else Linux. Its tooltip says the rest, such as "Ubuntu server"; a machine that can't say
+keeps a laptop, desktop or server icon. The answer, two words, is kept in Herdr's shared state.
+It changes nothing either.
 
 While machine headings show (more than one machine, the sidebar wider than a rail, CPU, memory
 and disk on in the settings), a third short script asks each machine that is connected how busy it

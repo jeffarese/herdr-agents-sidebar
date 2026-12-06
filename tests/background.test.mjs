@@ -4,7 +4,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROBE, KIND, STATS, machineKind, parseStats, snapshotStats, flagsOf, codexRun, activityOf, elapsed, shellCommand, goalOf, parseProbe, probeArgs, workOf, probeTargets, signature } from "../mods/agent-sidebar/background.js";
+import { PROBE, KIND, STATS, machineKind, machineOs, parseStats, snapshotStats, flagsOf, codexRun, activityOf, elapsed, shellCommand, goalOf, parseProbe, probeArgs, workOf, probeTargets, signature } from "../mods/agent-sidebar/background.js";
 
 // As ps prints a background command Claude Code started (captured from Claude Code 2.1.323).
 const snapshot = command => `/bin/zsh -c source /Users/me/.claude/shell-snapshots/snapshot-zsh-1794566139050-qx5w1i.sh 2>/dev/null || true && \\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/claude-151a-cwd`;
@@ -257,9 +257,13 @@ test("what the probe read of a session's last turn is kept until a newer turn is
   assert.notEqual(signature(work(first)), signature(work(second)));
 });
 
-test("a machine says what kind it is; anything else is no answer", { skip: !existsSync("/bin/sh") }, () => {
+test("a machine says what kind it is and what it runs; anything else is no answer", { skip: !existsSync("/bin/sh") }, () => {
   assert.deepEqual(["laptop\n", " desktop ", "server", "toaster", "", undefined].map(machineKind), ["laptop", "desktop", "server", null, null, null]);
-  assert.ok(machineKind(execFileSync("/bin/sh", ["-c", KIND], { encoding: "utf8" })));
+  assert.deepEqual(["laptop macos\n", "server ubuntu", "desktop arch ", "server linux", "server beos", "laptop", undefined].map(machineOs), ["macos", "ubuntu", "arch", "linux", null, null, null]);
+  assert.equal(machineKind("server debian"), "server");
+  const here = execFileSync("/bin/sh", ["-c", KIND], { encoding: "utf8" });
+  assert.ok(machineKind(here));
+  assert.ok(machineOs(here));
 });
 
 test("a session with no transcript to read takes its model from its command line", () => {

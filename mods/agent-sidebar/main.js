@@ -3,7 +3,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, closeOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
 import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText } from "./model.js";
-import { PROBE, PROBE_MS, KIND, CHANGES, PULLS, STATS, STATS_MS, STATS_STALE_MS, parseChanges, parsePulls, machineKind, parseProbe, parseStats, snapshotStats, probeArgs, probeTargets, workOf, signature } from "./background.js";
+import { PROBE, PROBE_MS, KIND, CHANGES, PULLS, STATS, STATS_MS, STATS_STALE_MS, parseChanges, parsePulls, machineKind, parseProbe, machineOs, parseStats, snapshotStats, probeArgs, probeTargets, workOf, signature } from "./background.js";
 import { initLauncher, renderLauncher, LAUNCHER } from "./launcher.js";
 import { initSettings, renderSettings, SETTINGS } from "./settings.js";
 import { demo } from "./demo.js";
@@ -51,6 +51,11 @@ const ROW = { compact: 28, expanded: 40 };
 // and kept so the next start shows it at once.
 const KINDS_KEY = "agent-sidebar.kinds";
 const KIND_ICON = { laptop: "laptop", desktop: "computer", server: "server" };
+// What each machine runs (background.js KIND), and its logo: the one people know it by. A
+// machine that hasn't said keeps the icon of its kind.
+const SYSTEMS_KEY = "agent-sidebar.systems";
+const OS_ICON = { macos: "os-macos", windows: "os-windows", ubuntu: "os-ubuntu", debian: "os-debian", arch: "os-arch", fedora: "os-fedora", unraid: "os-unraid", linux: "os-linux" };
+const OS_NAME = { macos: "macOS", windows: "Windows", ubuntu: "Ubuntu", debian: "Debian", arch: "Arch Linux", fedora: "Fedora", unraid: "Unraid", linux: "Linux" };
 const KIND_RETRY_MS = 60000;
 // A space's color, as Herdr's own Spaces list keeps and cycles it.
 const SPACE_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -331,10 +336,13 @@ export default class AgentSidebar extends View {
       this.kinds.set(name, now);
       exec("sh", ["-c", KIND], { on: name, timeout: 10000 }).then(result => {
         const kind = result.code === 0 ? machineKind(result.stdout) : null;
+        const os = result.code === 0 ? machineOs(result.stdout) : null;
         if (!kind) return;
         this.kinds.set(name, true);
-        if (this.x.shared(KINDS_KEY)?.[name ?? ""] === kind) return;
-        setShared(KINDS_KEY, { ...shared(KINDS_KEY), [name ?? ""]: kind });
+        const key = name ?? "";
+        if (this.x.shared(KINDS_KEY)?.[key] === kind && this.x.shared(SYSTEMS_KEY)?.[key] === os) return;
+        setShared(KINDS_KEY, { ...shared(KINDS_KEY), [key]: kind });
+        if (os) setShared(SYSTEMS_KEY, { ...shared(SYSTEMS_KEY), [key]: os });
         this.changed = true;
         answered();
       }).catch(() => { /* asked again later */ });
@@ -1418,17 +1426,21 @@ export default class AgentSidebar extends View {
     const add = this.newButton(t, group);
     const space = this.bySpace && !state ? this.newSpaceButton(t, group) : null;
     const kind = (this.hostKinds ?? this.x.shared(KINDS_KEY))?.[group.name ?? ""];
-    const icon = KIND_ICON[kind] ?? (group.remote ? "server" : "computer");
+    const os = this.x.shared(SYSTEMS_KEY)?.[group.name ?? ""];
+    const icon = OS_ICON[os] ?? KIND_ICON[kind] ?? (group.remote ? "server" : "computer");
+    const what = [OS_NAME[os], KIND_ICON[kind] ? kind : ""].filter(Boolean).join(" ");
+    // A logo is a filled shape, heavier than the outlined kinds: a size smaller weighs the same.
+    const logo = Boolean(OS_ICON[os]);
     const reading = this.statsOf(group, now);
     const busy = reading ? statsText(reading) : "";
     const tally = counts(group.rows);
     const label = `${group.remote ? "Remote" : "Local"} host ${group.label}, ${tally.all} sessions${state ? `, ${state}` : ""}${busy ? `, ${busy}` : ""}, ${open ? "expanded" : "collapsed"}`;
     const root = h_flex().id(`host-${group.key}`).flex_none().items_center()
       .role("button").accessibility_label(label).cursor_pointer()
-      .tooltip(`${group.remote ? "Remote host" : "Local machine"}: ${group.label}${KIND_ICON[kind] ? ` · ${kind}` : ""}${state ? ` · ${state}` : ""}${busy ? `\n${busy}` : ""}`)
+      .tooltip(`${group.remote ? "Remote host" : "Local machine"}: ${group.label}${what ? ` · ${what}` : ""}${state ? ` · ${state}` : ""}${busy ? `\n${busy}` : ""}`)
       .on_click((_e, cx) => this.toggle(group.key, cx));
     if (compact) return root.flex_col().py(3).gap(2).justify_center().when(!first, el => el.mt(4).border_t(1).border_color(t.border))
-      .child(glyph(icon, 14).text_color(color)).child(add);
+      .child(glyph(icon, logo ? 12 : 14).text_color(color)).child(add);
     const summary = open ? [] : this.summary(t, group, tally);
     // The figures take the room the name leaves, and go when there is too little (the tooltip
     // keeps them). Roughly: the padding, chevron and icon; the name and its tag; the summary,
@@ -1443,7 +1455,7 @@ export default class AgentSidebar extends View {
       .when(!first, el => el.mt(HEIGHT.hostGap).relative().child(this.divider(t)))
       .hover(s => s.bg(t.hover))
       .child(glyph(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))
-      .child(glyph(icon, 15).text_color(color))
+      .child(glyph(icon, logo ? 13 : 15).text_color(color))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().font_semibold().text_size(13.5).text_color(t.foreground).child(group.label))

@@ -52,7 +52,7 @@ export function demo(now = Date.now()) {
   }]]);
   const shared = {
     "agent-sidebar.density": "expanded", "agent-sidebar.group": "status", "agent-sidebar.settings": {},
-    "agent-sidebar.kinds": { "": "laptop", studio: "server" }, "space.colors": {},
+    "agent-sidebar.kinds": { "": "laptop", studio: "server" }, "agent-sidebar.systems": { "": "macos", studio: "ubuntu" }, "space.colors": {},
     "agent-sidebar.closed": [{ title: "Compare two caching layers", cwd: "/Users/me/code/api", machine: null, session: "demo-1", at: now - 20 * MINUTE }],
   };
   const machines = [{ name: null, layout: "ready" }, { name: "studio", layout: "ready" }, { name: "attic", layout: "unavailable" }];
