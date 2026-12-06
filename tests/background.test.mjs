@@ -261,6 +261,7 @@ test("a machine says what kind it is and what it runs; anything else is no answe
   assert.deepEqual(["laptop\n", " desktop ", "server", "toaster", "", undefined].map(machineKind), ["laptop", "desktop", "server", null, null, null]);
   assert.deepEqual(["laptop macos\n", "server ubuntu", "desktop arch ", "server linux", "server beos", "laptop", undefined].map(machineOs), ["macos", "ubuntu", "arch", "linux", null, null, null]);
   assert.equal(machineKind("server debian"), "server");
+  assert.equal(machineOs("desktop omarchy"), "omarchy");
   const here = execFileSync("/bin/sh", ["-c", KIND], { encoding: "utf8" });
   assert.ok(machineKind(here));
   assert.ok(machineOs(here));

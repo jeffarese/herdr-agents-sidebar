@@ -257,7 +257,7 @@ set +f
 
 // What kind of machine it is and what it runs, for its icon. POSIX sh; prints two words: laptop,
 // desktop or server, then macos, windows, a Linux distribution with a logo of its own (ubuntu,
-// debian, arch, fedora, unraid; else the one it is based on) or linux. A Mac with a battery is a laptop, any other a desktop;
+// debian, arch, fedora, omarchy, unraid; else the one it is based on) or linux. A Mac with a battery is a laptop, any other a desktop;
 // elsewhere the chassis type decides, and a machine that names none (a virtual one, a
 // container) is a server unless it has a battery. Linux under Windows (WSL) is the Windows
 // computer it runs on.
@@ -275,7 +275,7 @@ case $(uname -s 2>/dev/null) in
     elif [ "$os" = linux ] && [ -r /etc/os-release ]; then
       for id in $(. /etc/os-release 2>/dev/null; echo "$ID $ID_LIKE"); do
         case $id in
-          ubuntu|debian|arch|fedora) os=$id; break ;;
+          ubuntu|debian|arch|fedora|omarchy) os=$id; break ;;
           unraid*) os=unraid; break ;;
         esac
       done
@@ -290,7 +290,7 @@ esac
 echo "$kind $os"
 `;
 export const KINDS = ["laptop", "desktop", "server"];
-export const SYSTEMS = ["macos", "windows", "ubuntu", "debian", "arch", "fedora", "unraid", "linux"];
+export const SYSTEMS = ["macos", "windows", "ubuntu", "debian", "arch", "fedora", "omarchy", "unraid", "linux"];
 export const machineKind = output => KINDS.find(kind => kind === String(output ?? "").trim().split(/\s+/)[0]) ?? null;
 export const machineOs = output => SYSTEMS.find(os => os === String(output ?? "").trim().split(/\s+/)[1]) ?? null;
 

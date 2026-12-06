@@ -54,8 +54,8 @@ const KIND_ICON = { laptop: "laptop", desktop: "computer", server: "server" };
 // What each machine runs (background.js KIND), and its logo: the one people know it by. A
 // machine that hasn't said keeps the icon of its kind.
 const SYSTEMS_KEY = "agent-sidebar.systems";
-const OS_ICON = { macos: "os-macos", windows: "os-windows", ubuntu: "os-ubuntu", debian: "os-debian", arch: "os-arch", fedora: "os-fedora", unraid: "os-unraid", linux: "os-linux" };
-const OS_NAME = { macos: "macOS", windows: "Windows", ubuntu: "Ubuntu", debian: "Debian", arch: "Arch Linux", fedora: "Fedora", unraid: "Unraid", linux: "Linux" };
+const OS_ICON = { macos: "os-macos", windows: "os-windows", ubuntu: "os-ubuntu", debian: "os-debian", arch: "os-arch", fedora: "os-fedora", omarchy: "os-omarchy", unraid: "os-unraid", linux: "os-linux" };
+const OS_NAME = { macos: "macOS", windows: "Windows", ubuntu: "Ubuntu", debian: "Debian", arch: "Arch Linux", fedora: "Fedora", omarchy: "Omarchy", unraid: "Unraid", linux: "Linux" };
 const KIND_RETRY_MS = 60000;
 // A space's color, as Herdr's own Spaces list keeps and cycles it.
 const SPACE_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
