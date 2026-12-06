@@ -83,7 +83,7 @@ export function sidebarButton(mod, width, { expandId = "expand", fallback = 320 
       if (!expand && Number.isFinite(previous) && previous >= 160) setShared(key, previous);
       if (stock) setShared("sidebar.collapsed", !expand);
       const saved = Number(shared(key));
-      const rail = stock ? (window()?.platform === "macos" ? 76 : 44) : 52;
+      const rail = stock ? (window()?.platform === "macos" ? 84 : 44) : 52;
       run("layout.resize", { id: node.id, px: expand ? (Number.isFinite(saved) && saved >= 160 ? saved : fallback) : rail });
     })
     .child(svg(icon).size(15));

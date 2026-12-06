@@ -1,7 +1,7 @@
 import { sidebarButton } from "./sidebar-rail.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
+import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, closeOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
 import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText } from "./model.js";
 import { PROBE, PROBE_MS, KIND, CHANGES, PULLS, STATS, STATS_MS, STATS_STALE_MS, parseChanges, parsePulls, machineKind, parseProbe, parseStats, snapshotStats, probeArgs, probeTargets, workOf, signature } from "./background.js";
 import { initLauncher, renderLauncher, LAUNCHER } from "./launcher.js";
@@ -26,12 +26,19 @@ const hostState = host => host.layout === "ready" ? "" : host.layout === "loadin
 const isAway = host => host.remote && host.layout === "unavailable";
 // Below this width the sidebar is a rail of icons.
 const RAIL = 210;
+// With props.top the header is the window's top row on the left, where macOS draws its buttons.
+// The layout's traffic_lights [20, 24] put them at x 20-72 and y 21-34 in window points, which
+// the text size (zoom) leaves alone while it scales these: at zoom 1.1 the 50 high row is 55 pt,
+// centered on the buttons, and the title starts 16 pt after them.
+const TOP = { height: 50, start: 80, rail: 40 };
 const WIDE = 320;
 // The mark of an agent whose turn ended but whose work goes on, by its first reason.
 const HOLD = { shell: "terminal", agents: "agent", goal: "goal" };
 // The ✕ stays armed this long after its first click; a second click sooner than a double
 // click's is ignored.
 const ARMED_MS = 4000;
+// A choice made in a session's right-click menu, for the sidebar copy to carry out.
+const ROW_MENU_KEY = "agent-sidebar.row-menu";
 const DOUBLE_CLICK_MS = 400;
 // A machine is asked at most this often, however often its agents change status.
 const PROBE_GAP_MS = 1000;
@@ -91,6 +98,8 @@ const SLIDE = { duration: 300, easing: "ease-out" };
 // Something new in a list that was already shown fades in where it lands.
 const ENTER = { duration: 240, easing: "ease-out" };
 const SLIDE_MS = 700;
+// Near enough to CSS ease-out (cubic-bezier(0, 0, 0.58, 1)) to say where a slide has got to.
+const easeOut = p => p >= 1 ? 1 : p <= 0 ? 0 : 1 - (1 - p) ** 2.2;
 const HEIGHT = { host: 30, hostState: 10, hostGap: 14, away: 24, section: 22, sectionGap: 6, folder: 20, empty: 29 };
 // A host heading and the space above it.
 const hostHeight = (group, first, firstAway) => isAway(group) ? HEIGHT.away + (firstAway && !first ? HEIGHT.hostGap : 0)
@@ -116,6 +125,14 @@ export default class AgentSidebar extends View {
     if (this.launcher) { initLauncher(this, initial, cx); return; }
     // The gear's window is this mod too, showing its settings.
     if (initial.settings) { initSettings(this); return; }
+    // And so is a session's right-click menu (rowMenu()), in a popup at the pointer.
+    if (initial.rowMenu) {
+      this.rowMenuOf = initial.rowMenu;
+      this.at = 0;
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      return;
+    }
     // What the sidebar shows: the app, or example sessions for the README's picture (demo.js),
     // which ask no machine anything.
     const example = initial.demo ? demo(Date.now()) : null;
@@ -191,6 +208,7 @@ export default class AgentSidebar extends View {
         else if (command === "density") this.toggleDensity();
         else if (command === "group") this.toggleGroup();
         else if (command === "settings") this.openSettings();
+        else if (command === "row-menu") this.menuChosen();
         // The README's picture: a copy with example sessions, to take a shot of.
         else if (command === "demo") openOverlay({ mod: "agent-sidebar", kind: "dialog", width: 340, height: 892, props: { demo: true } });
         // Asks Claude; again, puts its suggestion (or the asking) away.
@@ -380,12 +398,83 @@ export default class AgentSidebar extends View {
     if (action) run(action.name, action.args);
   }
 
-  // Only after the ✕ was armed by a first click (see row()).
+  // Only after the ✕ was armed by a first click (see row()), or from the right-click menu.
+  // A pane goes from the list when Herdr drops it, which may be after Herdr asks (the last tab
+  // of a space): marked leaving now, a cancelled close would hide the row and bring it back.
+  // A terminal with no pane is killed at once, so its row goes at once.
   close(row) {
     const action = closeAction(row);
     if (!action) return;
-    this.leaving.set(row.address, Date.now());
+    if (action.name === "terminal.kill") this.leaving.set(row.address, Date.now());
     run(action.name, action.args);
+  }
+
+  // A session's actions other than close, which hover no longer shows: on a right-click, in a
+  // popup that is this mod too. Its choice comes back through shared state and a command.
+  rowMenu(row) {
+    const spaces = this.allSpaces ?? this.x.spaces();
+    const items = [
+      canReply(row) && ["Send a message", "reply", "reply"],
+      canRename(row) && ["Rename", "rename", "pencil"],
+      movable(row) && spaces.some(space => (space.machine ?? null) === row.machine && space.id !== row.spaceId) && ["Move to another space", "move", "move"],
+      row.cwd && ["New session in this folder", "here", "plus"],
+      !row.inner && [row.pinned ? "Unpin" : "Pin", "pin", row.pinned ? "pin-off" : "pin"],
+      closeAction(row) && ["Close", "close", "x"],
+    ].filter(Boolean);
+    if (!items.length) return;
+    const parted = items.length > 1 && items[items.length - 1][1] === "close";
+    openOverlay({ mod: "agent-sidebar", kind: "popup", width: 230, height: 10 + items.length * 31 + (parted ? 9 : 0),
+      props: { rowMenu: { address: row.address, title: row.title, pinned: Boolean(row.pinned), items } } });
+  }
+
+  // In the popup: the menu itself.
+  renderRowMenu() {
+    const t = theme();
+    const { items } = this.rowMenuOf;
+    const choose = i => {
+      const item = items[i];
+      if (!item) return;
+      closeOverlay(props()?.overlay);
+      setShared(ROW_MENU_KEY, { do: item[1], address: this.rowMenuOf.address, pinned: this.rowMenuOf.pinned, at: Date.now() });
+      run("agent-sidebar.row-menu");
+    };
+    return v_flex().id("row-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .on_key_down((e, cx) => {
+        if (e.key === "down") this.at = (this.at + 1) % items.length;
+        else if (e.key === "up") this.at = (this.at + items.length - 1) % items.length;
+        else if (e.key === "enter") choose(this.at);
+        else if (e.key === "escape") closeOverlay(props()?.overlay);
+        else return;
+        cx.notify();
+      })
+      .children(items.map(([label, action, icon], i) => v_flex()
+        .when(action === "close" && i > 0, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+        .child(h_flex().id(`row-menu-${i}`).h(31).px(8).gap(9).rounded(7).items_center().cursor_pointer()
+          .text_color(action === "close" ? t.blocked : t.foreground)
+          .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+          .on_click(() => choose(i))
+          .child(glyph(icon, 14).text_color(action === "close" ? t.blocked : t.muted))
+          .child(div().flex_1().child(label)))));
+  }
+
+  // In the sidebar: what the popup chose.
+  menuChosen() {
+    const chosen = shared(ROW_MENU_KEY);
+    if (!chosen || Date.now() - chosen.at > 5000) return;
+    setShared(ROW_MENU_KEY, null);
+    const row = (this.rows ?? []).find(row => row.address === chosen.address);
+    if (!row) return;
+    this.hovered = null;
+    if (chosen.do === "reply") {
+      if (this.renaming) { this.renaming = null; this.renameInput.set_value(""); }
+      this.replying = row.address;
+      this.reply.set_value("");
+      this.reply.focus();
+    } else if (chosen.do === "rename") this.startRename(row);
+    else if (chosen.do === "move") this.startMove([row], row.title, row.spaceId);
+    else if (chosen.do === "here") this.launch(row.machine, { folder: row.cwd, tag: "This session" });
+    else if (chosen.do === "pin") run("terminal.pin", { terminal: row.address, pinned: !row.pinned });
+    else if (chosen.do === "close") this.close(row);
   }
 
   // Status changes since the last render, to animate. Nothing animates on the first one.
@@ -422,8 +511,12 @@ export default class AgentSidebar extends View {
     if (this.ys && this.view === view) {
       for (const [key, now_] of ys) {
         const was = this.ys.get(key);
+        // A row still sliding starts its new slide from where it is drawn now, not from where
+        // the old slide was taking it: otherwise a second change within SLIDE.duration jumps.
+        const moving = this.moves.get(key);
+        const left = moving && !moving.enter && moving.step > 0 ? moving.offset * (1 - easeOut((now - moving.at) / SLIDE.duration)) : 0;
         if (was === undefined) this.moves.set(key, { offset: 0, enter: true, at: now, step: 0 });
-        else if (was !== now_) this.moves.set(key, { offset: was - now_, at: now, step: 0 });
+        else if (was !== now_) this.moves.set(key, { offset: was - now_ + left, at: now, step: 0 });
       }
     } else this.moves.clear();
     this.ys = ys;
@@ -836,6 +929,15 @@ export default class AgentSidebar extends View {
       .child(glyph("grid", 15));
   }
 
+  // Herdr's picker, which the shipped brand row offered before this header took its place.
+  searchButton(t) {
+    return div().id("search").size(26).flex_none().rounded(6).flex().items_center().justify_center()
+      .role("button").accessibility_label("Search").tooltip("Search")
+      .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_click(() => run("mod.open", { name: "picker" }))
+      .child(glyph("search", 15));
+  }
+
   // The sidebar's own settings (settings.js), in a window. Herdr's are a click further, inside
   // it; an update that is ready still shows here.
   settingsButton(t) {
@@ -947,16 +1049,20 @@ export default class AgentSidebar extends View {
       .when(Boolean(context), el => el.child(div().child("·")).child(div().child(context)));
   }
 
-  // Hover-only row buttons: built only for the single hovered row instead of every row in the list.
-  rowActions(t, row) {
-    // Closing takes two deliberate clicks: the first turns ✕ into a red Close, the second closes.
-    // A stray click, or a double click, on a row's right end never ends a session.
+  // On hover, only the close: over the row's end, where its status mark is, so nothing in the
+  // row moves. Its other actions are on a right-click (rowMenu()).
+  // Closing takes two deliberate clicks: the first turns ✕ into a red Close, the second closes.
+  // A stray click, or a double click, on a row's right end never ends a session.
+  // `lit`: the row's own background (selected, or hovered), drawn over the chrome so the wider
+  // armed Close covers what is under it in the same color.
+  hoverClose(t, row, lit) {
     const armed = this.armed?.address === row.address && Date.now() - this.armed.at < ARMED_MS;
     const close = div().id(`close-${row.address}`).h(18).flex_none().rounded(4).flex().items_center().justify_center()
       .role("button").accessibility_label(armed ? `Click again to close ${row.title}` : `Close ${row.title}`)
-      .cursor_pointer().tooltip(armed ? "Click again to close" : "Close")
+      .cursor_pointer().tooltip(armed ? "Click again to close" : "Close · right-click the row for more")
       .when(armed, el => el.px(6).bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_medium().child("Close"))
       .when(!armed, el => el.w(18).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).child(glyph("x", 12)))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
         if (!armed) this.armed = { address: row.address, at: Date.now() };
@@ -967,83 +1073,8 @@ export default class AgentSidebar extends View {
         }
         cx.notify();
       });
-    const box = h_flex().flex_none().gap(2).items_center()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
-    if (armed) return box.child(close);
-    // A message to it, typed in a field that opens under the row.
-    if (canReply(row)) {
-      box.child(div().id(`reply-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-        .role("button").accessibility_label(`Send a message to ${row.title}`)
-        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Send it a message")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          if (this.renaming) { this.renaming = null; this.renameInput.set_value(""); }
-          this.replying = row.address;
-          this.reply.set_value("");
-          this.reply.focus();
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(glyph("reply", 12)));
-    }
-    // Rename the session, typed in a field that opens under the row.
-    if (canRename(row)) {
-      box.child(div().id(`rename-to-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-        .role("button").accessibility_label(`Rename ${row.title}`)
-        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Rename")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          this.startRename(row);
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(glyph("pencil", 12)));
-    }
-    // To another space: every space it can go to then takes the click.
-    const spaces = this.allSpaces ?? this.x.spaces();
-    if (movable(row) && spaces.some(space => (space.machine ?? null) === row.machine && space.id !== row.spaceId)) {
-      box.child(div().id(`move-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-        .role("button").accessibility_label(`Move ${row.title} to another space`)
-        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Move to another space · or drag it onto one")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          this.startMove([row], row.title, row.spaceId);
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(glyph("move", 12)));
-    }
-    // Another session where this one works: the launcher, with its folder picked.
-    if (row.cwd) {
-      box.child(div().id(`here-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-        .role("button").accessibility_label(`New session in ${row.cwd}`)
-        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("New shell or agent in this folder")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          this.launch(row.machine, { folder: row.cwd, tag: "This session" });
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(glyph("plus", 13)));
-    }
-    return box
-      .child(div().id(`pin-${row.address}`).size(18).flex_none().rounded(4).flex().items_center().justify_center()
-        .role("button").accessibility_label(row.pinned ? `Unpin ${row.title}` : `Pin ${row.title}`)
-        .cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(row.pinned ? "Unpin" : "Pin: keep it above idle sessions")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          run("terminal.pin", { terminal: row.address, pinned: !row.pinned });
-          // The row moves away from under the pointer, and no hover-out comes.
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(glyph(row.pinned ? "pin-off" : "pin", 12)))
-      .child(close);
+    return h_flex().absolute().top(0).bottom(0).right(4).items_center()
+      .child(div().rounded(4).when(armed, el => el.bg(t.chrome)).child(div().rounded(4).when(armed, el => el.bg(lit)).child(close)));
   }
 
   // `grouped`: under a folder heading, which already says where it works.
@@ -1058,6 +1089,7 @@ export default class AgentSidebar extends View {
     const leaves = this.preview?.moved.get(row.address);
     const stays = Boolean(this.preview) && this.skip.has(row.address);
     const pinning = hovered && !row.inner && !this.preview;
+    const closing = pinning && Boolean(closeAction(row));
     const quiet = row.kind === "agent" && (row.status === "idle" || row.status === "unknown") && !on;
     // Where it works: a sub-agent's kind, else its folder. On the second line when expanded;
     // otherwise beside the title, unless a folder heading says it, the title already does, or
@@ -1123,7 +1155,7 @@ export default class AgentSidebar extends View {
     const tip = this.tip(row, now, { git: rawGit, activity: rawActivity, uses: usesTip });
     const age = cfg.age && row.kind === "agent" && row.since && row.available ? duration(now - row.since) : "";
     // An open /goal, unless the mark already says so.
-    const goal = Boolean(row.goal) && row.background[0] !== "goal" && !pinning;
+    const goal = Boolean(row.goal) && row.background[0] !== "goal";
     // Fresh news: a wash of its color, drawn under the row's content, fading out.
     const fresh = this.fresh.get(row.address);
     const tint = fresh && NEWS.has(fresh.to) && t[fresh.to]
@@ -1167,6 +1199,8 @@ export default class AgentSidebar extends View {
         cx?.notify?.();
       })
       .when(leaves !== undefined, el => el.bg(t.accent + "22"))
+      // Right-click before the left press, as on space headings.
+      .when(row.available && !this.preview && !this.moving, el => el.on_mouse_down("right", (_e, cx) => { cx?.stop_propagation(); this.rowMenu(row); }))
       .when(movable(row) && !this.preview, el => el.on_mouse_down("left", () => this.press({ row, home: `row:${row.address}` })))
       .on_mouse_move((e, cx) => this.dragOver(`row:${row.address}`, cx, e))
       .on_mouse_up("left", (_e, cx) => this.release(cx, null, null, row))
@@ -1189,16 +1223,16 @@ export default class AgentSidebar extends View {
       // Idle, its icon steps back with its title: the bright ones are the sessions that matter now.
       .child(this.program(t, row, expanded ? 18 : 16).when(quiet || !row.available, el => el.opacity(0.5)))
       .child(text)
-      .when(row.pinned && section !== "pinned" && !pinning, el => el.child(glyph("pin", 11).text_color(t.dim)))
+      .when(row.pinned && section !== "pinned", el => el.child(glyph("pin", 11).text_color(t.dim)))
       .when(goal, el => el.child(div().id(`goal-${row.address}`).flex_none().tooltip(`Goal: ${row.goal.condition}`)
         .child(glyph("goal", 11).text_color(t.dim))))
-      .when(pinning, el => el.child(this.rowActions(t, row)))
-      .when(!expanded && !pinning && Boolean(elsewhere), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(elsewhere)))
+      .when(!expanded && Boolean(elsewhere), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(elsewhere)))
       .when(leaves !== undefined, el => el.child(div().id(`moves-${row.address}`).flex_none().max_w(110).truncate().text_size(10.5).text_color(t.accent).child(`from ${leaves}`)))
       .when(stays, el => el.child(div().id(`stays-${row.address}`).flex_none().text_size(10.5).text_color(t.dim).child("stays")))
-      .when(!expanded && !pinning && Boolean(uses) && leaves === undefined && !stays, el => el.child(uses))
-      .when(!pinning && Boolean(age), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(age)))
-      .child(this.mark(t, row, section));
+      .when(!expanded && Boolean(uses) && leaves === undefined && !stays, el => el.child(uses))
+      .when(Boolean(age), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(age)))
+      .child(this.mark(t, row, section).when(closing, el => el.opacity(0)))
+      .when(closing, el => el.child(this.hoverClose(t, row, on || picked ? t.selected : t.hover)))
   }
 
   railRow(t, row, now = Date.now()) {
@@ -1416,6 +1450,7 @@ export default class AgentSidebar extends View {
   render() {
     if (this.launcher) return renderLauncher(this);
     if (this.panel) return renderSettings(this);
+    if (this.rowMenuOf) return this.renderRowMenu();
     const cfg = this.cfg = settingsOf(this.x.shared(SETTINGS_KEY));
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const hosts = this.x.machines();
@@ -1563,6 +1598,8 @@ export default class AgentSidebar extends View {
       if (started) this.pulse?.();
     }
     const fold = sidebarButton("agent-sidebar", this.width, { expandId: "expand-agents" });
+    const top = Boolean(props()?.top);
+    const lights = top && window()?.platform === "macos" && !window()?.fullscreen;
     return v_flex().id("agent-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .track_focus(this.handle)
       .on_mouse_up("left", (_e, cx) => this.release(cx))
@@ -1603,16 +1640,18 @@ export default class AgentSidebar extends View {
       })
       .when(!compact, el => el
         // Narrow, the buttons keep their room: the title gives way, and under 270 px the count goes.
-        .child(h_flex().id("sessions-header").h(34).flex_none().pl(16).pr(10).gap(4).items_center()
+        .child(h_flex().id("sessions-header").h(lights ? TOP.height : 34).flex_none().pl(lights ? TOP.start : 16).pr(10).gap(4).items_center()
           .child(div().min_w(0).truncate().font_semibold().text_size(14).child("Sessions"))
           .when(this.width >= 270, el => el.child(div().id("sessions-count").flex_none().ml(2).text_size(11.5).text_color(t.muted).child(String(tally.all))))
           .child(div().flex_1())
+          .when(top, el => el.child(this.searchButton(t)))
           .when(this.single && this.bySpace, el => el.child(this.newSpaceButton(t, local, 26)))
           .when(this.single || this.byProject, el => el.child(this.newButton(t, local, 26)))
           .when(this.cfg.organize, el => el.child(this.organizeButton(t)))
           .when(this.grid, el => el.child(this.gridButton(t)))
           .child(this.settingsButton(t))
           .when(fold, el => el.child(fold))))
+      .when(compact && lights, el => el.child(div().h(TOP.rail).flex_none()))
       .when(compact && fold, el => el.child(h_flex().h(32).flex_none().justify_center().items_center().child(fold)))
       .child(v_flex().id("host-agent-list").flex_1().min_h(0).px(compact ? 2 : 6).pt(compact ? 0 : 2).pb(12).overflow_y_scrollbar().track_scroll(this.scroll)
         .role("list_box").accessibility_label(`Sessions grouped by ${this.single || this.byProject ? "" : "machine, then by "}${this.bySpace ? "space" : this.byProject ? "project" : "status"}`)

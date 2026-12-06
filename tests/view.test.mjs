@@ -318,16 +318,15 @@ test("sub-agents sit under their parent and lift it into their most urgent secti
   ]);
 });
 
-test("hovering a row offers pin and unpin without opening the session", () => {
+test("hovering a row offers only its close, over the row's end; pin and unpin are in its right-click menu", () => {
   const h = setup();
-  let root = h.view.render();
-  find(root, "agent-t1").props.on_hover(true, h.cx);
-  root = h.view.render();
-  let stopped = false;
-  find(root, "pin-t1").props.on_click(null, { stop_propagation() { stopped = true; }, notify() {} });
-  assert.equal(stopped, true);
+  find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
+  const row = find(h.view.render(), "agent-t1");
+  assert.ok(find(row, "close-t1"));
+  assert.deepEqual(["pin-t1", "reply-to-t1", "rename-to-t1", "move-t1", "here-t1"].map(id => find(row, id)), [null, null, null, null, null]);
+  menuPick(h, "t1", "pin");
   assert.deepEqual(h.commands, [{ name: "terminal.pin", args: { terminal: "t1", pinned: true } }]);
-  assert.equal(find(h.view.render(), "pin-t1"), null);
+  assert.equal(h.view.hovered, null);
 });
 
 test("agent rows show how long they have been in their state; shells do not", () => {
@@ -738,12 +737,11 @@ test("Browse closes the popup for the system's picker; the sidebar reopens the l
   assert.deepEqual(text(find(picked.view.render(), "folder-0")).trim().split(/\s+/), ["picked", "~", "Picked"]);
 });
 
-test("hovering a session offers a new session in its folder", () => {
+test("a session's menu offers a new session in its folder", () => {
   const h = setup();
   h.state.terminals[0].cwd = "/Users/me/api";
-  find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
-  find(h.view.render(), "here-t1").props.on_click(null, h.cx);
-  assert.deepEqual(h.overlays[0].props, { launcher: true, machine: null, folder: "/Users/me/api", tag: "This session" });
+  menuPick(h, "t1", "here");
+  assert.deepEqual(h.overlays.at(-1).props, { launcher: true, machine: null, folder: "/Users/me/api", tag: "This session" });
   assert.deepEqual(h.commands, []); // the session itself is not opened
 });
 
@@ -1007,6 +1005,40 @@ test("rows that change place slide from the old one, and those they pass make ro
   assert.equal(findStart(root, "slide-"), null);
 });
 
+test("a change in the middle of a slide goes on from where the row is drawn, not from where it was going", () => {
+  const h = setup();
+  h.state.machines = [{ name: null, layout: "ready" }];
+  h.state.focused = null;
+  h.state.terminals = [
+    { address: "t1", state: "live", status: "working", title: "First", program: { name: "Claude", agent: true } },
+    { address: "t2", state: "live", status: "idle", title: "Second", program: { name: "Claude", agent: true } },
+  ];
+  h.view.render();
+  h.state.terminals[1].status = "blocked";
+  h.view.render(); // t2 starts up from 56 below its new place
+  h.view.render(); // and is on its way
+  assert.equal(h.view.moves.get("row:t2").offset, 22 + 28 + 6);
+  // Back again at once. It has hardly left its old place, which is where it goes back to: it
+  // stays there, where before it jumped 56 up to slide down from its new place.
+  h.state.terminals[1].status = "idle";
+  const back = findStart(h.view.render(), "slide-row:t2-").props.top;
+  assert.ok(Math.abs(back) < 3, `starts at ${back}, where it is drawn`);
+});
+
+test("closing keeps the row until Herdr drops its pane: a close Herdr asks about, then cancelled, never hides it", () => {
+  const h = setup();
+  h.state.panes = [{ pane: "p1", tab: "a1", terminal: "t1", cwd: "/x" }];
+  assert.ok(menuItems(h, "t1").at(-1) === "close");
+  menuPick(h, "t1", "close");
+  assert.deepEqual(h.commands, [{ name: "pane.close", args: { pane: "p1" } }]);
+  // Herdr is asking, so the pane is still there: the row too, and it stays after a Cancel.
+  assert.ok(find(h.view.render(), "agent-t1"));
+  h.view.leaving.forEach((_at, address) => assert.notEqual(address, "t1"));
+  // Confirmed: the pane goes, and so does the row, at once.
+  h.state.panes = [];
+  assert.equal(find(h.view.render(), "agent-t1"), null);
+});
+
 const reading = (model, effort) => ({ at: Date.now(), session: { status: "idle" }, goal: null, shells: [], subagents: [], model, effort });
 
 test("a session says its model and effort in words: on the second line expanded, after the title compact", () => {
@@ -1035,10 +1067,10 @@ test("a session says its model and effort in words: on the second line expanded,
   assert.equal(text(find(root, "uses-t2")), "Fable 5.2 · high");
   assert.equal(find(root, "uses-t3"), null);
   assert.equal(find(root, "agent-t1").props.h, 40);
-  // Hovering makes room for the row's buttons in compact, not in expanded.
+  // Hovering draws the close over the row's end: nothing in the row gives way to it.
   h.sharedState["agent-sidebar.density"] = "compact";
   find(h.view.render(), "agent-t1").props.on_hover(true, h.cx);
-  assert.equal(find(h.view.render(), "uses-t1"), null);
+  assert.equal(text(find(h.view.render(), "uses-t1")), "Opus · xhigh");
 });
 
 test("a machine that is away is one quiet line after the others, its sessions behind a click", () => {
@@ -1152,6 +1184,28 @@ function spaced() {
   return h;
 }
 const hover = (h, id) => { find(h.view.render(), id).props.on_hover(true, h.cx); return h.view.render(); };
+// A session's right-click menu: what it offers (its actions, [] when none opens).
+function menuItems(h, address) {
+  h.view.render();
+  const before = h.overlays.length;
+  h.view.rowMenu(h.view.rows.find(row => row.address === address));
+  return h.overlays.length > before ? h.overlays.at(-1).props.rowMenu.items.map(item => item[1]) : [];
+}
+// The menu popup the sidebar opens, a click on one of its items, and the command that brings
+// the choice back to the sidebar.
+function menuPick(h, address, action) {
+  h.view.render();
+  h.view.rowMenu(h.view.rows.find(row => row.address === address));
+  const spec = h.overlays.at(-1);
+  assert.equal(spec.kind, "popup");
+  const popup = setup(spec.props);
+  const i = spec.props.rowMenu.items.findIndex(item => item[1] === action);
+  assert.ok(i >= 0, `no ${action} in the menu`);
+  find(popup.view.render(), `row-menu-${i}`).props.on_click(null, popup.cx);
+  assert.deepEqual(popup.commands, [{ name: "agent-sidebar.row-menu", args: undefined }]);
+  Object.assign(h.sharedState, popup.sharedState);
+  h.view.menuChosen();
+}
 
 test("a space heading starts a session there, renames, recolors and opens Herdr's own menu; a machine starts a new space", () => {
   const h = spaced();
@@ -1193,12 +1247,11 @@ test("a space's + opens the launcher on that space, whatever folder is picked", 
   assert.equal(h.commands.at(-1).args.space, "s2");
 });
 
-test("moving a session: its row's button, then a click on a space; its pane is parked, then it is labeled into the space", async () => {
+test("moving a session: its menu's Move, then a click on a space; its pane is parked, then it is labeled into the space", async () => {
   const h = spaced();
   h.sharedState["agent-sidebar.group"] = "status"; // choosing where shows the spaces anyway
-  let root = hover(h, "agent-t1");
-  find(root, "move-t1").props.on_click(null, h.cx);
-  root = h.view.render();
+  menuPick(h, "t1", "move");
+  let root = h.view.render();
   assert.match(text(find(root, "moving")), /Move Fix login to…/);
   // Its own space and another machine's are no destination; the other space says "Move here".
   assert.doesNotMatch(text(find(root, "section-local:space:s1")), /Move here/);
@@ -1223,20 +1276,20 @@ test("moving a session: its row's button, then a click on a space; its pane is p
   assert.deepEqual([h.notes[0].title, h.notes[0].level], ["Moved Fix login to Billing", "success"]);
   assert.equal(h.view.pending.length, 0);
   // Escape, or Cancel, leaves a move without moving.
-  find(hover(h, "agent-t3"), "move-t3").props.on_click(null, h.cx);
+  menuPick(h, "t3", "move");
   h.view.render().props.on_key_down({ key: "escape" }, h.cx);
   assert.equal(h.view.moving, null);
   assert.equal(h.commands.length, 1);
-  find(hover(h, "agent-t3"), "move-t3").props.on_click(null, h.cx);
+  menuPick(h, "t3", "move");
   find(h.view.render(), "moving-cancel").props.on_click(null, h.cx);
   assert.equal(find(h.view.render(), "moving"), null);
-  // A sub-agent inside a session, and a session on a machine with one space, have no button.
-  assert.equal(find(hover(h, "agent-work/t1"), "move-work/t1"), null);
+  // A session on a machine with one space has no Move.
+  assert.equal(menuItems(h, "work/t1").includes("move"), false);
 });
 
 test("a move that can't finish says what state the session is in", async () => {
   const h = spaced();
-  const start = address => { find(hover(h, `agent-${address}`), `move-${address}`).props.on_click(null, h.cx); find(h.view.render(), "section-local:space:s2").props.on_click({ click_count: 1 }, h.cx); };
+  const start = address => { menuPick(h, address, "move"); find(h.view.render(), "section-local:space:s2").props.on_click({ click_count: 1 }, h.cx); };
   // Its pane never closes: given up after a while, nothing changed.
   start("t1");
   h.view.pending[0].at = Date.now() - 9000;
@@ -1439,16 +1492,15 @@ test("the machine heads the list, a line apart; a section is a quiet label with 
 test("a message typed under a row is sent to that agent; never to a shell, or to one waiting on a dialog", async () => {
   const h = setup();
   h.state.terminals.push({ address: "t9", state: "live", program: { name: "zsh", shell: true }, cwd: "/Users/me" });
-  let root = hover(h, "agent-t1");
-  find(root, "reply-to-t1").props.on_click(null, h.cx);
-  root = h.view.render();
+  menuPick(h, "t1", "reply");
+  let root = h.view.render();
   const list = find(root, "host-agent-list").nodes.map(n => n.props.id);
   assert.equal(list[list.indexOf("agent-t1") + 1], "reply-t1"); // the field sits under its row, only while writing
   h.input.text = "  continue with the plan  ";
   h.input.handlers.submit(null, h.cx);
   assert.deepEqual(h.hcs, [["send", "--", "t1", "continue with the plan"]]);
   // While writing, Enter and the arrows are the message's: nothing else opens or moves.
-  find(hover(h, "agent-t1"), "reply-to-t1").props.on_click(null, h.cx);
+  menuPick(h, "t1", "reply");
   h.view.selected = "work/t1";
   for (const key of ["enter", "down", "up"]) h.view.render().props.on_key_down({ key }, h.cx);
   assert.deepEqual([h.commands, h.view.selected, h.view.replying], [[], "work/t1", "t1"]);
@@ -1456,20 +1508,20 @@ test("a message typed under a row is sent to that agent; never to a shell, or to
   h.view.selected = null;
   assert.equal(find(h.view.render(), "reply-t1"), null);
   // Escape leaves it unsent; an empty message sends nothing.
-  find(hover(h, "agent-t1"), "reply-to-t1").props.on_click(null, h.cx);
+  menuPick(h, "t1", "reply");
   h.view.render().props.on_key_down({ key: "escape" }, h.cx);
   assert.equal(h.view.replying, null);
   assert.deepEqual(h.commands, []); // and Escape went no further
-  find(hover(h, "agent-t1"), "reply-to-t1").props.on_click(null, h.cx);
+  menuPick(h, "t1", "reply");
   h.input.text = "   ";
   h.input.handlers.submit(null, h.cx);
   assert.equal(h.hcs.length, 1);
   // The remote agent is waiting on a dialog, where typing would answer it; a shell would run it.
-  assert.equal(find(hover(h, "agent-work/t1"), "reply-to-work/t1"), null);
-  assert.equal(find(hover(h, "agent-t9"), "reply-to-t9"), null);
+  assert.equal(menuItems(h, "work/t1").includes("reply"), false);
+  assert.equal(menuItems(h, "t9").includes("reply"), false);
   // A send that fails says so.
   h.hcFails("terminal is busy");
-  find(hover(h, "agent-t1"), "reply-to-t1").props.on_click(null, h.cx);
+  menuPick(h, "t1", "reply");
   h.input.text = "hello";
   h.input.handlers.submit(null, h.cx);
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -2036,10 +2088,9 @@ test("asking for an organization leaves each machine's clock alone, so the looks
 test("renaming a session opens an inline field, uses pane.rename for paned sessions, shared names otherwise, and supports F2 and Escape", () => {
   const h = setup();
   h.state.panes = [{ pane: "p1", terminal: "t1", tab: "tb1", title: "Local task", name: null }];
-  // Paned session: hover pencil opens inline rename field under the row, pre-filled and selected.
-  let root = hover(h, "agent-t1");
-  find(root, "rename-to-t1").props.on_click(null, h.cx);
-  root = h.view.render();
+  // Paned session: the menu's Rename opens an inline field under the row, pre-filled and selected.
+  menuPick(h, "t1", "rename");
+  let root = h.view.render();
   const list = find(root, "host-agent-list").nodes.map(n => n.props.id);
   assert.equal(list[list.indexOf("agent-t1") + 1], "rename-t1");
   assert.equal(h.input.text, "Local task");
@@ -2054,17 +2105,17 @@ test("renaming a session opens an inline field, uses pane.rename for paned sessi
   assert.deepEqual(h.commands, [{ name: "pane.rename", args: { pane: "p1", name: "API cleanup" } }]);
   assert.equal(find(h.view.render(), "rename-t1"), null);
   // Submitting empty resets the pane name.
-  find(hover(h, "agent-t1"), "rename-to-t1").props.on_click(null, h.cx);
+  menuPick(h, "t1", "rename");
   h.input.text = "   ";
   h.input.handlers.submit(null, h.cx);
   assert.deepEqual(h.commands.at(-1), { name: "pane.rename", args: { pane: "p1", name: "" } });
   // Session without a pane: stores in shared state and displays the new name, empty resets it.
-  find(hover(h, "agent-work/t1"), "rename-to-work/t1").props.on_click(null, h.cx);
+  menuPick(h, "work/t1", "rename");
   h.input.text = "Prod deploy";
   h.input.handlers.submit(null, h.cx);
   assert.equal(h.sharedState["agent-sidebar.names"]["work/t1"], "Prod deploy");
   assert.match(text(find(h.view.render(), "agent-work/t1")), /Prod deploy/);
-  find(hover(h, "agent-work/t1"), "rename-to-work/t1").props.on_click(null, h.cx);
+  menuPick(h, "work/t1", "rename");
   assert.equal(h.input.text, "Prod deploy");
   h.input.text = "";
   h.input.handlers.submit(null, h.cx);
@@ -2080,16 +2131,15 @@ test("renaming a session opens an inline field, uses pane.rename for paned sessi
   assert.equal(h.commands.length, cmdsBefore);
   // Inner sub-agents cannot be renamed.
   h.view.work = new Map([["t1", { at: Date.now(), subagents: [{ id: "sub1", type: "Explore", description: "Scan", started: Date.now() }] }]]);
-  assert.equal(find(hover(h, "agent-t1#sub1"), "rename-to-t1#sub1"), null);
+  assert.equal(menuItems(h, "t1#sub1").includes("rename"), false);
 });
 
-test("row action buttons do not start a drag, and a released mouse never triggers Move here", () => {
+test("the row's close does not start a drag, and a released mouse never triggers Move here", () => {
   const h = spaced();
   let root = hover(h, "agent-t1");
-  // The hover action container stops left mouse-down propagation so clicking row buttons never starts a drag.
-  const bar = find(root, "agent-t1").nodes.find(n => find(n, "rename-to-t1"));
+  // The hover close stops left mouse-down propagation so clicking it never starts a drag.
   let stopped = false;
-  bar.props.on_mouse_down[1](null, { stop_propagation() { stopped = true; } });
+  find(root, "close-t1").props.on_mouse_down[1](null, { stop_propagation() { stopped = true; } });
   assert.equal(stopped, true);
   // If a press was started and the button was released elsewhere, a subsequent hover move clears drag instead of starting Move here.
   find(root, "agent-t1").props.on_mouse_down[1]();
