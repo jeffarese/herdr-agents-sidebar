@@ -101,7 +101,10 @@ const SLIDE_MS = 700;
 // Pointing at a row draws no background: its title brightens, and light runs through the
 // title's letters, left to right, again and again while the pointer stays. `sweep` ms to cross,
 // then a rest until `period`; `frame` ms between redraws; `layers` from the widest and faintest.
-const SHIMMER = { sweep: 1800, period: 2600, frame: 40, layers: [[56, 0.35], [30, 0.7], [12, 1]] };
+const SHIMMER = { sweep: 1200, period: 1900, frame: 33, layers: [[72, 0.5], [40, 0.85], [18, 1]] };
+// A title's usual color: the theme's foreground a quarter of the way to muted, so the shimmer's
+// white stands out against it.
+const TITLE_TONE = 0.25;
 // A color between two "#rrggbb" ones (`by` 0..1 toward `to`), else `to`.
 const mix = (from, to, by) => {
   const a = /^#([0-9a-f]{6})/i.exec(String(from)), b = /^#([0-9a-f]{6})/i.exec(String(to));
@@ -1199,7 +1202,8 @@ export default class AgentSidebar extends View {
       ? div().id(`tint-${row.address}-${fresh.at}`).absolute().inset_0().rounded(6).bg(t[fresh.to] + "24")
         .opacity(fresh.step === 0 ? 1 : 0).transition("opacity", TINT_OUT)
       : null;
-    const titleColor = pointed && row.available ? t.foreground : quiet || !row.available ? t.muted : t.foreground;
+    const toned = mix(t.foreground, t.muted, TITLE_TONE);
+    const titleColor = pointed && row.available ? toned : quiet || !row.available ? t.muted : toned;
     const lit = this.shimmer?.address === row.address;
     const title = div().id(`title-${row.address}`).min_w(0).truncate().text_size(12.5).text_color(titleColor)
       .when(on, el => el.font_medium()).child(row.title)

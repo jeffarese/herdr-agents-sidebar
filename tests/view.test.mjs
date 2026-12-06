@@ -1034,11 +1034,11 @@ test("pointing at a row draws no background: its title brightens and light runs 
   assert.equal(find(row, "title-t1").props.text_color, "#muted");
   row.props.on_hover(true, h.cx);
   let title = find(h.view.render(), "title-t1");
-  assert.equal(title.props.text_color, "#foreground");
+  assert.equal(title.props.text_color, "#muted"); // the test theme has no hex colors: the toned one falls back
   // Its width measured, the light is drawn: copies of the title seen through narrow windows,
   // each copy placed back where the title's own text is.
   title.props.on_size_change({ width: 200 }, h.cx);
-  h.view.shimmer.at = Date.now() - 900; // half way across
+  h.view.shimmer.at = Date.now() - 600; // half way across
   title = find(h.view.render(), "title-t1");
   const layers = [0, 1, 2].map(i => find(title, `shimmer-t1-${i}`));
   assert.ok(layers.every(Boolean));
@@ -1050,9 +1050,9 @@ test("pointing at a row draws no background: its title brightens and light runs 
   }
   assert.ok(layers[0].props.left > 0 && layers[0].props.left < 200);
   // Between sweeps it rests, then goes again: a loop.
-  h.view.shimmer.at = Date.now() - 2200;
+  h.view.shimmer.at = Date.now() - 1500;
   assert.equal(find(find(h.view.render(), "title-t1"), "shimmer-t1-0"), null);
-  h.view.shimmer.at = Date.now() - 2600 - 900;
+  h.view.shimmer.at = Date.now() - 1900 - 600;
   assert.ok(find(find(h.view.render(), "title-t1"), "shimmer-t1-0"));
   // Leaving stops it; with motion off it never starts.
   find(h.view.render(), "agent-t1").props.on_hover(false, h.cx);
