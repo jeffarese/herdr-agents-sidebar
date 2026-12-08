@@ -470,3 +470,27 @@ test("pane names and fallback names override automatic titles, and renameAction 
   assert.deepEqual(renameAction(t1, "   "), { name: "pane.rename", args: { pane: "p1", name: "" } });
   assert.equal(renameAction(t2, "Other"), null);
 });
+
+test("a Chrome pane goes with the session that opened it, else its tab's agent, else keeps its row", () => {
+  const chrome = { key: "chrome", name: "Chrome", icon: "icons/chrome.svg" };
+  const shell = { key: "zsh", name: "zsh", shell: true };
+  const spaces = [{ id: "work/s1", tabs: [{ id: "work/tb1" }, { id: "work/tb2" }, { id: "work/tb3" }] }];
+  const browser = (address, tab, extra = {}) => terminal(address, "idle", { program: chrome, title: "Checkout", labels: { "chrome-pane": "1", "herdr.tab": tab, ...extra } });
+  const rows = build(world({
+    spaces,
+    terminals: [
+      terminal("work/t1", "working", { labels: { "herdr.tab": "tb1" } }),
+      terminal("work/t2", "idle", { program: shell, labels: { "herdr.tab": "tb1" } }),
+      browser("work/t3", "tb1"),
+      // Named by its label: the shell, though an agent shares the tab.
+      browser("work/t4", "tb1", { "chrome-pane.owner": "t2" }),
+      // Alone in its tab.
+      browser("work/t5", "tb3"),
+    ],
+  }));
+  const at = address => rows.find(row => row.address === address);
+  assert.deepEqual(rows.map(row => row.address).sort(), ["work/t1", "work/t2", "work/t5"]);
+  assert.deepEqual(at("work/t1").browsers.map(b => [b.address, b.title]), [["work/t3", "Checkout"]]);
+  assert.deepEqual(at("work/t2").browsers.map(b => b.address), ["work/t4"]);
+  assert.deepEqual(at("work/t5").browsers, []);
+});

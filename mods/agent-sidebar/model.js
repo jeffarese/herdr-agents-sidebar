@@ -55,8 +55,9 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
     // The app excludes temporary machines from machines(). Do not leak their agents in.
     if (machine !== null && !hosts.has(machine)) continue;
     const pane = placed.get(address);
-    const tab = tabById.get(a?.tab ?? pane?.tab);
-    // A terminal with no pane (one an agent started) still carries its space's label.
+    // A terminal with no pane (one an agent started) still carries its tab's and space's labels.
+    const tabLabel = terminal?.labels?.["herdr.tab"];
+    const tab = tabById.get(a?.tab ?? pane?.tab) ?? (tabLabel ? tabById.get(tabLabel) ?? tabById.get(`${machine}/${tabLabel}`) : undefined);
     const label = terminal?.labels?.["herdr.space"];
     const space = spaceByTab.get(a?.tab ?? pane?.tab) ?? (label ? spaceById.get(label) ?? spaceById.get(`${machine}/${label}`) : undefined);
     const program = terminal?.program ?? pane?.program ?? a?.program;
@@ -76,6 +77,7 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
       // Which space, and where it comes in Herdr's order, for grouping by space.
       spaceId: space?.id ?? null, spaceOrder: order.get(space?.id) ?? Infinity,
       pane: a?.pane ?? pane?.pane ?? null,
+      tab: tab?.id ?? a?.tab ?? pane?.tab ?? null,
       parent: terminal?.parent ?? null,
       cwd,
       branch: pane?.branch ?? null,
@@ -93,8 +95,12 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
       background: [], goal: null, shells: [], helpers: [],
       // What its last turn ran with, when its machine could say (background.js).
       model: null, effort: null, context: null, activity: null, session: null,
+      // Browser panes that went with it (stackBrowsers).
+      browsers: [],
+      browser: isBrowser(terminal), owner: ownerOf(terminal, machine),
     });
   }
+  stackBrowsers(rows);
   const fresh = address => {
     const info = work.get(address);
     return info && now - info.at <= STALE_MS ? info : null;
@@ -105,6 +111,35 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
   return rows.sort((a, b) => priority(b) - priority(a)
     || Number(b.pinned) - Number(a.pinned) || b.changed - a.changed || b.seq - a.seq
     || a.address.localeCompare(b.address, undefined, { numeric: true }));
+}
+
+// A Chrome pane (chrome-pane) is not a session of its own: it goes with the session that opened
+// it, as an icon beside that one's. Which: the terminal its `chrome-pane.owner` label names, else
+// the session of its tab, an agent first. One with neither keeps its own row. Changes `rows`.
+const BROWSER_OWNER = "chrome-pane.owner";
+const isBrowser = terminal => terminal?.labels?.["chrome-pane"] === "1";
+// The label holds the core's own id ("t1s"); the app puts "<machine>/" before a remote one.
+const ownerOf = (terminal, machine) => {
+  const id = terminal?.labels?.[BROWSER_OWNER];
+  return id ? (machine == null ? id : `${machine}/${id}`) : null;
+};
+function stackBrowsers(rows) {
+  const byAddress = new Map(rows.map(row => [row.address, row]));
+  const hostOf = row => {
+    const named = byAddress.get(row.owner);
+    if (named && !named.browser) return named;
+    if (!row.tab) return null;
+    const mates = rows.filter(other => !other.browser && other.tab === row.tab && other.machine === row.machine);
+    return mates.find(other => other.kind === "agent") ?? mates[0] ?? null;
+  };
+  for (const row of rows.filter(row => row.browser)) {
+    const host = hostOf(row);
+    if (!host) continue;
+    host.browsers.push({ address: row.address, title: row.title, pane: row.pane, program: row.program, focused: row.focused, available: row.available });
+    // Where you are is that session's tab: its row shows it.
+    if (row.focused) host.focused = true;
+    rows.splice(rows.indexOf(row), 1);
+  }
 }
 
 // Claude Code's own sub-agents run inside its process, not in terminals: each running one

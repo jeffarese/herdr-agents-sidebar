@@ -165,6 +165,11 @@ Rows show how long a session has been in its state: `<1m`, `4m`, `2h`, `3d`. A s
 by another one sits under it, and lifts it into its own most urgent section, except that a
 finished sub-agent's news is its parent's to report.
 
+A browser pane opened by a session ([chrome-pane](https://github.com/jeffarese/chrome-pane)) has
+no row of its own: Chrome's icon sits on that session's icon, and a click on it shows the pane.
+The pane goes with the terminal that opened it, when chrome-pane says which, else with the
+agent of its tab. One alone in its tab keeps its row.
+
 ### Work that goes on after a turn
 
 Herdr marks an agent done or idle when its turn ends. With Claude Code, that can happen while

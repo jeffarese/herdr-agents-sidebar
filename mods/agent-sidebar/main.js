@@ -1016,6 +1016,32 @@ export default class AgentSidebar extends View {
       : image(p.icon).w(size).h(size).flex_none();
   }
 
+  // A session's icon, with the browser panes it opened stacked on it: Chrome's icon overlapping
+  // its lower right, in the gap before the title, so titles stay in line. A click on it shows
+  // the browser pane. `ring`: the row's background, around the badge.
+  icons(t, row, size, ring) {
+    const icon = this.program(t, row, size);
+    const browsers = row.browsers ?? [];
+    if (!browsers.length) return icon;
+    const b = browsers.find(b => b.focused) ?? browsers[0];
+    const small = Math.round(size * 0.75);
+    const name = b.program?.name || "Chrome";
+    const tip = [...browsers.map(b => `${b.program?.name || "Chrome"}: ${b.title}`), browsers.length > 1 ? "Click to show the first" : "Click to show it"].join("\n");
+    return div().relative().flex_none().size(size).child(icon)
+      .child(div().id(`browser-${row.address}`).absolute().left(size - 8).top(size - small + 1)
+        .size(small + 3).rounded_full().bg(ring).border(1.5).border_color(ring)
+        .flex().items_center().justify_center()
+        .role("button").accessibility_label(`Show ${name}: ${b.title}`).tooltip(tip)
+        .when(b.available, el => el.cursor_pointer())
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          const action = openAction(b);
+          if (action) run(action.name, action.args);
+        })
+        .child(this.program(t, { program: b.program, kind: "process" }, small)));
+  }
+
   tip(row, now, info = null) {
     // With one machine there is nothing to tell apart.
     const host = this.single ? "" : row.machine == null ? "Local" : `Remote · ${row.machine}`;
@@ -1032,7 +1058,8 @@ export default class AgentSidebar extends View {
     const pull = git.pull ? `Pull request #${git.pull.number} · ${git.pull.state}${git.pull.url ? `\n${git.pull.url}` : ""}` : "";
     const activity = info?.activity !== undefined ? info.activity : activityText(row);
     const uses = info?.uses !== undefined ? info.uses : this.usesText(row);
-    return [row.title, context, host, state, activity, uses, changed, pull, ...backgroundLines(row, now), row.inner ? "" : row.address, row.cwd, from].filter(Boolean).join("\n");
+    const browsers = (row.browsers ?? []).map(b => `${b.program?.name || "Chrome"}: ${b.title}`);
+    return [row.title, context, host, state, activity, uses, changed, pull, ...backgroundLines(row, now), ...browsers, row.inner ? "" : row.address, row.cwd, from].filter(Boolean).join("\n");
   }
 
   // What git and GitHub said of the folder a session works in.
@@ -1284,7 +1311,7 @@ export default class AgentSidebar extends View {
           .child(div().absolute().left(x + 1).top(high / 2 - 0.5).w(arm - 1).h(1).bg(color));
       })
       // Idle, its icon steps back with its title: the bright ones are the sessions that matter now.
-      .child(this.program(t, row, expanded ? 18 : 16).when(quiet || !row.available, el => el.opacity(0.5)))
+      .child(this.icons(t, row, expanded ? 18 : 16, on || picked ? t.selected : t.chrome).when(quiet || !row.available, el => el.opacity(0.5)))
       .child(text)
       .when(row.pinned && section !== "pinned", el => el.child(glyph("pin", 11).text_color(t.dim)))
       .when(goal, el => el.child(div().id(`goal-${row.address}`).flex_none().tooltip(`Goal: ${row.goal.condition}`)
@@ -1306,7 +1333,7 @@ export default class AgentSidebar extends View {
       .when(row.available, el => el.cursor_pointer())
       .when(row.focused, el => el.bg(t.selected))
       .tooltip(tip).on_click(() => this.open(row))
-      .child(this.program(t, row, 17))
+      .child(this.icons(t, row, 17, row.focused ? t.selected : t.chrome))
       .child(div().size(5).rounded(3).when(Boolean(color), el => el.bg(color))
         .when(row.background.length > 0, el => el.loop("opacity", { from: 0.4, to: 1, period: 1600 })));
   }
