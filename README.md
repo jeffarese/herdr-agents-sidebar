@@ -98,6 +98,13 @@ A machine's **+** opens a launcher: a folder at the top, what to start below.
   or press ⇥, to start there instead; what you typed stays and searches that machine's folders.
 - **What starts:** the highlighted program, marked ↵: at first the one you started last on that
   machine. Click any program to start it.
+- **Your programs:** the pencil beside "Start in" (or ⌘E) opens Edit programs. ⌥↑ ⌥↓ move the
+  selected program up or down, ⌫ hides it (Enter on a hidden one brings it back), and N adds one:
+  a name, the command to run (`claude --model opus`, `agy`) and an icon, which comes from the
+  command's program until you pick one with ⌥↑ ⌥↓. Enter on a program changes how it starts.
+  Added and changed programs go into Herdr's `programs.json`, so every menu that starts agents
+  offers them; **Delete** takes one you added away, or puts one of Herdr's own back to how Herdr
+  starts it. The order and what is hidden are kept in Herdr's shared state. Esc goes back.
 
 All of it works from the keyboard, without leaving the search field:
 
@@ -109,8 +116,9 @@ All of it works from the keyboard, without leaving the search field:
 | `/` | Go into the folder chosen |
 | ⌥↑ / ⌥↓ | Choose the program |
 | ↵ | Start it (a double click on a folder does too) |
-| ⌥1 … ⌥9 | Start the program in that place at once (⌥1 is Shell) |
+| ⌥1 … ⌥9 | Start the program in that place at once (⌥1 is Shell until you move it) |
 | ⌘O | Choose a folder in the system's picker (this computer) |
+| ⌘E | Edit programs: their order, which are shown, and your own (Alt+E off a Mac) |
 | Esc | Close |
 
 To open it from the keyboard, bind a key to `agent-sidebar.new` in `keys.json`, for example

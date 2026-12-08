@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import * as model from "../mods/agent-sidebar/model.js";
 import * as background from "../mods/agent-sidebar/background.js";
 import * as folders from "../mods/agent-sidebar/folders.js";
+import * as programs from "../mods/agent-sidebar/programs.js";
 import * as demos from "../mods/agent-sidebar/demo.js";
 
 function setup(initial = {}, saved = {}) {
@@ -14,6 +15,10 @@ function setup(initial = {}, saved = {}) {
   const hcs = [];
   const reads = [];
   let textFile = null;
+  // programs.json, which the launcher reads and rewrites; other files are `textFile`.
+  const PROGRAMS = "/Users/me/.config/herdr-app/programs.json";
+  let programsFile = null;
+  let writeFails = null;
   const notes = [];
   let hcResult = { code: 0, stdout: "", stderr: "" };
   let execResult = async () => ({ code: 0, stdout: "", stderr: "" });
@@ -83,8 +88,15 @@ function setup(initial = {}, saved = {}) {
     updates: () => ({ app: { ready: null } }),
     exec: (...args) => { execs.push(args); return execResult(...args); },
     hc: async args => { hcs.push(args); return hcResult; }, notify: note => { notes.push(note); return "n1"; },
-    readTextFile: async path => { reads.push(path); return textFile; },
-    ...model, ...background, ...folders, demo: demos.demo,
+    readTextFile: async path => { if (path === PROGRAMS) return programsFile; reads.push(path); return textFile; },
+    appHome: () => "/Users/me/.config/herdr-app",
+    writeTextFile: async (path, text, expected) => {
+      if (writeFails) throw new Error(writeFails);
+      if (path !== PROGRAMS || expected !== programsFile) throw new Error("stale snapshot");
+      programsFile = text;
+      return null;
+    },
+    ...model, ...background, ...folders, ...programs, demo: demos.demo,
   };
   const launcherSource = readFileSync(new URL("../mods/agent-sidebar/launcher.js", import.meta.url), "utf8").replace(/^import [\s\S]*?;$/gm, "").replace(/export (function|const)/g, "$1");
   Object.assign(imports, new Function(...Object.keys(imports), `${launcherSource}\nreturn { initLauncher, renderLauncher, LAUNCHER };`)(...Object.values(imports)));
@@ -96,13 +108,14 @@ function setup(initial = {}, saved = {}) {
   imports.sidebarButton = new Function(...Object.keys(railImports), railSource + "\nreturn sidebarButton;")(...Object.values(railImports));
   const source = readFileSync(new URL("../mods/agent-sidebar/main.js", import.meta.url), "utf8").replace(/^import [\s\S]*?;$/gm, "").replace("export default class", "return class");
   const View = new Function(...Object.keys(imports), source)(...Object.values(imports));
-  delete globalThis.sessionLauncherKeys; // each test is a fresh app: its keymap is empty
+  delete globalThis.sessionLauncherKeys2; // each test is a fresh app: its keymap is empty
   const view = new View();
   // GPUI init receives its own props; Herdr supplies overlay props through herdr.props().
   view.init({}, cx);
   const settle = async () => { while (tasks.length) await tasks.shift()(cx); };
   return { view, cx, get input() { return activeInput ?? inputs[0]; }, inputs, state, commands, overlays, storage, timers, sharedState, execs, settle, hcs, notes, hcFails: stderr => { hcResult = { code: 1, stdout: "", stderr }; }, reads, file: text => { textFile = text; },
     answer: f => { execResult = f; }, agents: list => { agentList = list; }, pick: path => { picked = path; },
+    programs: text => { if (text !== undefined) programsFile = text; return programsFile; }, writeFails: why => { writeFails = why; },
     order: () => order, scrollTo: () => scrollTo, bound };
 }
 // The svg glyphs under a node, by their file.
@@ -641,7 +654,7 @@ test("Tab moves the launcher to the next ready machine and back; what is typed s
   });
   await h.settle();
   // The window's own ⇥ binding would take the key first: the launcher binds it in its context.
-  assert.deepEqual(h.bound.filter(k => k.context === "SessionLauncher").map(k => k.keystroke), ["tab", "shift-tab"]);
+  assert.deepEqual(h.bound.filter(k => k.context === "SessionLauncher").map(k => k.keystroke), ["tab", "shift-tab", "alt-down", "alt-up"]);
   const tab = shift => {
     const root = h.view.render();
     assert.equal(root.props.key_context, "SessionLauncher");
@@ -2251,4 +2264,275 @@ test("render reads Herdr snapshots once per render and ignores no-op hover event
   assert.equal(notifies, 1);
   find(root, "agent-t2").props.on_hover(false, cx);
   assert.equal(notifies, 1);
+});
+
+// The launcher's programs: the person's order, the ones put away, and the ones added by hand.
+const agent = (key, name, more = {}) => ({ key, name, run: [key], installed: true, icon: null, ...more });
+const codex = agent("codex", "Codex");
+const amp = agent("amp", "Amp");
+const launched = root => ids(root).filter(id => id.startsWith("launch-")).map(id => id.slice(7));
+const editorIds = root => ids(root).filter(id => /^program-[a-z0-9-]+$/.test(id) && !/^program-(up|down|edit|hide|show|name|command|looks|preview|error|delete|cancel|save)\b/.test(id)).map(id => id.slice(8));
+async function programsSetup(list = [claude, codex, amp], prefs) {
+  const h = launcherSetup();
+  if (prefs) h.sharedState["agent-sidebar.programs"] = prefs;
+  h.agents(list);
+  await h.settle();
+  return h;
+}
+const press = (h, key, more = {}) => h.view.render().props.on_key_down({ key, keystroke: key, ...more }, h.cx);
+const fire = (h, action) => h.view.render().props.actions[action]({}, h.cx);
+
+test("the programs come in the person's order, without the ones put away; ⌥N follows that order", async () => {
+  const h = await programsSetup(undefined, { order: ["codex", "shell"], hidden: ["amp"] });
+  let root = h.view.render();
+  assert.deepEqual(launched(root), ["codex", "shell", "claude"]);
+  assert.match(text(find(root, "launch-shell")), /⌥2|↵/);
+  root.props.on_key_down({ key: "1", keystroke: "alt-1", modifiers: { alt: true } }, h.cx);
+  assert.deepEqual(h.commands[0].args.argv, ["codex"]);
+  // A hidden program is not what Enter starts, even if it was started last.
+  const again = await programsSetup(undefined, { hidden: ["amp"] });
+  again.sharedState["agent-sidebar.last"] = { "": "amp" };
+  again.input.handlers.submit();
+  assert.equal(again.commands[0].args.argv, undefined); // a shell
+});
+
+test("⌥↑↓ reach the launcher as actions, past the search field, and move Enter's program", async () => {
+  const h = await programsSetup();
+  for (const context of ["SessionLauncher", "SessionLauncher > Input"]) {
+    assert.deepEqual(h.bound.filter(k => k.context === context && k.keystroke.startsWith("alt-")).map(k => k.action), ["agent_sidebar::NextProgram", "agent_sidebar::PrevProgram"]);
+  }
+  fire(h, "agent_sidebar::NextProgram");
+  assert.match(text(find(h.view.render(), "launch-claude")), /↵/);
+  fire(h, "agent_sidebar::PrevProgram");
+  fire(h, "agent_sidebar::PrevProgram");
+  assert.match(text(find(h.view.render(), "launch-amp")), /↵/);
+  h.input.handlers.submit();
+  assert.deepEqual(h.commands[0].args.argv, ["amp"]);
+});
+
+test("the pencil, or ⌘E, opens the programs to arrange; Esc goes back to the folders", async () => {
+  const h = await programsSetup();
+  let root = h.view.render();
+  assert.match(find(root, "launcher-edit").props.tooltip, /⌘E/);
+  find(root, "launcher-edit").props.on_click({}, h.cx);
+  root = h.view.render();
+  assert.equal(root.props.key_context, "SessionPrograms");
+  assert.equal(find(root, "launcher-folders"), null);
+  assert.deepEqual(editorIds(root), ["shell", "claude", "codex", "amp", "add"]);
+  // Esc is bound in the editor's own context, so it goes back a step instead of closing the popup.
+  assert.ok(h.bound.some(k => k.context === "SessionPrograms" && k.keystroke === "escape" && k.action === "agent_sidebar::LauncherBack"));
+  fire(h, "agent_sidebar::LauncherBack");
+  root = h.view.render();
+  assert.equal(root.props.key_context, "SessionLauncher");
+  assert.ok(find(root, "launcher-folders"));
+  press(h, "e", { keystroke: "cmd-e", modifiers: { platform: true } });
+  assert.equal(h.view.render().props.key_context, "SessionPrograms");
+  press(h, "escape");
+  assert.equal(h.view.render().props.key_context, "SessionLauncher");
+});
+
+test("in the editor the arrows select, ⌥ with them carries the program, and the order is kept", async () => {
+  const h = await programsSetup();
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "down"); // claude
+  assert.equal(find(h.view.render(), "program-claude").props.aria_selected, true);
+  press(h, "down", { modifiers: { alt: true } });
+  assert.deepEqual(editorIds(h.view.render()), ["shell", "codex", "claude", "amp", "add"]);
+  assert.equal(find(h.view.render(), "program-claude").props.aria_selected, true); // it stays in hand
+  fire(h, "agent_sidebar::PrevProgram"); // ⌥↑ through the keymap
+  fire(h, "agent_sidebar::PrevProgram");
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"].order, ["claude", "shell", "codex", "amp"]);
+  fire(h, "agent_sidebar::PrevProgram"); // already first
+  assert.deepEqual(editorIds(h.view.render()), ["claude", "shell", "codex", "amp", "add"]);
+  // The buttons do the same.
+  find(h.view.render(), "program-down-claude").props.on_click({}, h.cx);
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"].order, ["shell", "claude", "codex", "amp"]);
+  assert.equal(find(h.view.render(), "program-up-shell"), null); // nowhere to go
+  press(h, "escape");
+  assert.deepEqual(launched(h.view.render()), ["shell", "claude", "codex", "amp"]);
+});
+
+test("⌫ puts a program away and Enter on it brings it back; the shell stays", async () => {
+  const h = await programsSetup();
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "backspace"); // on the shell: nothing
+  assert.deepEqual(editorIds(h.view.render()), ["shell", "claude", "codex", "amp", "add"]);
+  press(h, "down");
+  press(h, "backspace");
+  let root = h.view.render();
+  assert.deepEqual(editorIds(root), ["shell", "codex", "amp", "add", "claude"]);
+  assert.match(text(root), /Hidden/);
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"].hidden, ["claude"]);
+  find(root, "program-hide-codex").props.on_click({}, h.cx);
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"].hidden, ["claude", "codex"]);
+  press(h, "up"); // the shell
+  press(h, "up"); // and round to the last row: codex, hidden
+  press(h, "enter");
+  assert.deepEqual(editorIds(h.view.render()), ["shell", "amp", "codex", "add", "claude"]);
+  find(h.view.render(), "program-show-claude").props.on_click({}, h.cx);
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"].hidden, []);
+});
+
+test("a program is added with a name alone, written to programs.json, and then starts like any other", async () => {
+  const h = await programsSetup([claude]);
+  h.programs(JSON.stringify({ programs: { chrome: { name: "Chrome", match: ["chrome-pane"] } }, shells: ["xonsh"] }));
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "n");
+  let root = h.view.render();
+  assert.match(text(root), /Add a program/);
+  const [name, command] = h.inputs.slice(-2);
+  name.text = "agp";
+  name.handlers.change({}, h.cx);
+  assert.match(text(find(h.view.render(), "program-preview")), /agp.*runs agp/);
+  h.agents([claude, agent("agp", "agp")]);
+  command.handlers.submit({}, h.cx); // Enter in either field saves
+  await h.settle();
+  const file = JSON.parse(h.programs());
+  assert.deepEqual(file.programs.agp, { name: "agp", run: ["agp"] });
+  assert.deepEqual(file.programs.chrome, { name: "Chrome", match: ["chrome-pane"] });
+  assert.deepEqual(file.shells, ["xonsh"]);
+  root = h.view.render();
+  assert.deepEqual(editorIds(root), ["shell", "claude", "agp", "add"]);
+  assert.equal(find(root, "program-agp").props.aria_selected, true);
+  press(h, "escape");
+  root = h.view.render();
+  assert.deepEqual(launched(root), ["shell", "claude", "agp"]);
+  find(root, "launch-agp").props.on_click();
+  assert.deepEqual(h.commands[0], { name: "tab.new", args: { name: "agp", argv: ["agp"], folder: "/Users/me/api/server", space: "s1" } });
+});
+
+test("a command with arguments is split, and wears the icon of the program it starts unless another is picked", async () => {
+  const fancy = agent("claude", "Claude Code", { icon: "icons/claude.svg", tint: false, tile: "#d97757" });
+  const other = agent("codex", "Codex", { icon: "icons/codex.svg", tint: true });
+  const h = await programsSetup([fancy, other]);
+  press(h, "e", { keystroke: "cmd-e" });
+  find(h.view.render(), "program-add").props.on_click({}, h.cx);
+  const [name, command] = h.inputs.slice(-2);
+  name.text = "Opus";
+  command.text = 'claude --model "opus 4"';
+  command.handlers.change({}, h.cx);
+  let root = h.view.render();
+  assert.equal(find(root, "look-claude").props.aria_selected, true); // read off the command
+  assert.match(text(find(root, "program-preview")), /Opus.*runs claude --model 'opus 4'/);
+  find(root, "program-save").props.on_click({}, h.cx);
+  await h.settle();
+  assert.deepEqual(JSON.parse(h.programs()).programs.opus, { name: "Opus", run: ["claude", "--model", "opus 4"], icon: "icons/claude.svg", tint: false, tile: "#d97757" });
+
+  // Picked by hand, with a click or ⌥↑↓, it is that one; "no icon" saves none.
+  press(h, "n");
+  const [again, cmd] = h.inputs.slice(-2);
+  again.text = "agp";
+  cmd.text = "agp";
+  find(h.view.render(), "look-codex").props.on_click({}, h.cx);
+  assert.equal(find(h.view.render(), "look-codex").props.aria_selected, true);
+  fire(h, "agent_sidebar::PrevProgram"); // ⌥↑: back to the one before codex
+  assert.equal(find(h.view.render(), "look-claude").props.aria_selected, true);
+  fire(h, "agent_sidebar::PrevProgram");
+  assert.equal(find(h.view.render(), "look-none").props.aria_selected, true);
+  again.handlers.submit({}, h.cx);
+  await h.settle();
+  assert.deepEqual(JSON.parse(h.programs()).programs.agp, { name: "agp", run: ["agp"] });
+});
+
+test("the form says what is wrong and writes nothing; a failed write keeps what was typed", async () => {
+  const h = await programsSetup([claude]);
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "n");
+  const [name, command] = h.inputs.slice(-2);
+  name.handlers.submit({}, h.cx);
+  assert.match(text(find(h.view.render(), "program-error")), /name/);
+  name.text = "Claude";
+  name.handlers.change({}, h.cx);
+  assert.equal(find(h.view.render(), "program-error"), null); // typing clears it
+  name.handlers.submit({}, h.cx);
+  assert.match(text(find(h.view.render(), "program-error")), /already/);
+  name.text = "agp";
+  command.text = 'agp "';
+  name.handlers.submit({}, h.cx);
+  assert.match(text(find(h.view.render(), "program-error")), /quote/);
+  assert.equal(h.programs(), null);
+  command.text = "agp";
+  h.writeFails("disk full");
+  name.handlers.submit({}, h.cx);
+  await h.settle();
+  assert.match(text(find(h.view.render(), "program-error")), /Could not write programs.json: disk full/);
+  assert.match(text(h.view.render()), /Add a program/);
+  // A programs.json that is not valid is never written over.
+  h.writeFails(null);
+  h.programs("{ not json");
+  name.handlers.submit({}, h.cx);
+  await h.settle();
+  assert.match(text(find(h.view.render(), "program-error")), /Could not write/);
+  assert.equal(h.programs(), "{ not json");
+});
+
+test("Tab moves between the form's fields, and Esc leaves the form for the list", async () => {
+  const h = await programsSetup([claude]);
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "n");
+  const [name, command] = h.inputs.slice(-2);
+  assert.equal(h.input, name);
+  fire(h, "agent_sidebar::NextMachine"); // ⇥, as the keymap delivers it
+  assert.equal(h.input, command);
+  fire(h, "agent_sidebar::PrevMachine");
+  assert.equal(h.input, name);
+  assert.equal(h.view.machine, null); // and no machine was switched
+  fire(h, "agent_sidebar::LauncherBack");
+  assert.match(text(h.view.render()), /What a new session can start/);
+  assert.equal(h.programs(), null);
+});
+
+test("changing one of Herdr's own gives it a command; deleting that entry puts Herdr's back", async () => {
+  const h = await programsSetup([claude, codex]);
+  press(h, "e", { keystroke: "cmd-e" });
+  press(h, "down");
+  press(h, "enter"); // change Claude Code
+  let root = h.view.render();
+  assert.match(text(root), /Change Claude Code/);
+  assert.equal(find(root, "program-delete"), null); // nothing of ours to delete yet
+  const [name, command] = h.inputs.slice(-2);
+  assert.deepEqual([name.text, command.text], ["Claude Code", "claude"]);
+  assert.equal(h.input, command); // the cursor waits where arguments go
+  command.text = "agp";
+  h.agents([{ ...claude, run: ["agp"] }, codex]);
+  command.handlers.submit({}, h.cx);
+  await h.settle();
+  assert.deepEqual(JSON.parse(h.programs()).programs.claude, { name: "Claude Code", run: ["agp"] });
+  press(h, "escape");
+  root = h.view.render();
+  assert.match(text(find(root, "launch-claude")), /agp/); // the list says how it starts
+  find(root, "launch-claude").props.on_click();
+  assert.deepEqual(h.commands[0].args.argv, ["agp"]);
+
+  const again = await programsSetup([{ ...claude, run: ["agp"] }, codex]);
+  again.programs(h.programs());
+  await again.settle();
+  again.view.init({}, again.cx);
+  await again.settle();
+  press(again, "e", { keystroke: "cmd-e" });
+  find(again.view.render(), "program-edit-claude").props.on_click({}, again.cx);
+  again.agents([claude, codex]);
+  find(again.view.render(), "program-delete").props.on_click({}, again.cx);
+  await again.settle();
+  assert.deepEqual(JSON.parse(again.programs()).programs, {});
+  assert.deepEqual(editorIds(again.view.render()), ["shell", "claude", "codex", "add"]);
+});
+
+test("a program added by hand that this machine lacks is listed as not found, to change or delete", async () => {
+  const h = launcherSetup();
+  h.programs(JSON.stringify({ programs: { agp: { name: "agp", run: ["agp"] } } }));
+  h.sharedState["agent-sidebar.programs"] = { order: ["agp", "shell"], hidden: [] };
+  h.agents([claude, { ...agent("agp", "agp"), installed: false }, { ...codex, installed: false }]);
+  await h.settle();
+  assert.deepEqual(launched(h.view.render()), ["shell", "claude"]);
+  press(h, "e", { keystroke: "cmd-e" });
+  let root = h.view.render();
+  assert.match(text(root), /Not found on this computer/);
+  assert.deepEqual(editorIds(root), ["shell", "claude", "add", "agp"]); // codex is Herdr's, and simply not installed
+  find(root, "program-edit-agp").props.on_click({}, h.cx);
+  h.agents([claude]);
+  find(h.view.render(), "program-delete").props.on_click({}, h.cx);
+  await h.settle();
+  assert.deepEqual(JSON.parse(h.programs()).programs, {});
+  assert.deepEqual(h.sharedState["agent-sidebar.programs"], { order: ["shell"], hidden: [] });
 });
