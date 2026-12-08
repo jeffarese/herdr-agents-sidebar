@@ -119,10 +119,10 @@ const mix = (from, to, by) => {
 };
 // Near enough to CSS ease-out (cubic-bezier(0, 0, 0.58, 1)) to say where a slide has got to.
 const easeOut = p => p >= 1 ? 1 : p <= 0 ? 0 : 1 - (1 - p) ** 2.2;
-const HEIGHT = { host: 30, hostState: 10, hostGap: 14, away: 24, section: 22, sectionGap: 6, folder: 20, empty: 29 };
+const HEIGHT = { host: 30, hostState: 10, hostGap: 14, away: 24, section: 22, sectionGap: 6, statusGap: 10, hostBelow: 4, folder: 20, empty: 29 };
 // A host heading and the space above it.
 const hostHeight = (group, first, firstAway) => isAway(group) ? HEIGHT.away + (firstAway && !first ? HEIGHT.hostGap : 0)
-  : HEIGHT.host + (hostState(group) ? HEIGHT.hostState : 0) + (first ? 0 : HEIGHT.hostGap);
+  : HEIGHT.host + (hostState(group) ? HEIGHT.hostState : 0) + HEIGHT.hostBelow + (first ? 0 : HEIGHT.hostGap);
 const NEWS = new Set(["blocked", "done"]);
 // A machine's figures (model.js statFigures), each a glyph, a gap and "100%" at most, and the
 // gap between two.
@@ -996,7 +996,8 @@ export default class AgentSidebar extends View {
       .when(Boolean(fresh), el => el.relative().left(entering ? 5 : 0).transition("opacity", MARK_IN).transition("left", MARK_IN));
     if (!row.available) return box.tooltip("Unavailable").child(glyph("offline", 11).text_color(t.muted));
     // Under Idle the heading says it: a ring on every row reads as a column of radio buttons.
-    if (row.kind !== "agent" && row.status === "idle" || section === "idle" && row.status === "idle" && !row.background.length) return box;
+    // So too with no heading (section null): an idle row is quiet enough without one.
+    if (row.kind !== "agent" && row.status === "idle" || (section === "idle" || section === null) && row.status === "idle" && !row.background.length) return box;
     // Its turn ended, but something it started is still going: say what, quietly pulsing.
     if (row.background.length) return box.tooltip(row.background.map(reason => BACKGROUND[reason]).join(" · "))
       .child(glyph(HOLD[row.background[0]], 12).text_color(t.working).loop("opacity", { from: 0.4, to: 1, period: 1600 }));
@@ -1423,8 +1424,10 @@ export default class AgentSidebar extends View {
     if (isAway(group)) return this.away(t, group, compact, open, firstAway && !first);
     const color = group.remote ? t.ansi4 : t.accent;
     const state = hostState(group);
-    const add = this.newButton(t, group);
-    const space = this.bySpace && !state ? this.newSpaceButton(t, group) : null;
+    // Its buttons and chevron show while it is pointed at; folded, the chevron stays to say so.
+    const pointed = this.hoveredHost === group.key;
+    const add = pointed ? this.newButton(t, group) : null;
+    const space = pointed && this.bySpace && !state ? this.newSpaceButton(t, group) : null;
     const kind = (this.hostKinds ?? this.x.shared(KINDS_KEY))?.[group.name ?? ""];
     const os = this.x.shared(SYSTEMS_KEY)?.[group.name ?? ""];
     const icon = OS_ICON[os] ?? KIND_ICON[kind] ?? (group.remote ? "server" : "computer");
@@ -1438,24 +1441,32 @@ export default class AgentSidebar extends View {
     const root = h_flex().id(`host-${group.key}`).flex_none().items_center()
       .role("button").accessibility_label(label).cursor_pointer()
       .tooltip(`${group.remote ? "Remote host" : "Local machine"}: ${group.label}${what ? ` · ${what}` : ""}${state ? ` · ${state}` : ""}${busy ? `\n${busy}` : ""}`)
+      .on_hover((inside, cx) => {
+        const before = this.hoveredHost;
+        if (inside) this.hoveredHost = group.key;
+        else if (this.hoveredHost === group.key) this.hoveredHost = null;
+        if (this.hoveredHost !== before) cx.notify();
+      })
       .on_click((_e, cx) => this.toggle(group.key, cx));
     if (compact) return root.flex_col().py(3).gap(2).justify_center().when(!first, el => el.mt(4).border_t(1).border_color(t.border))
-      .child(glyph(icon, logo ? 12 : 14).text_color(color)).child(add);
+      .child(glyph(icon, logo ? 12 : 14).text_color(color)).child(this.newButton(t, group));
     const summary = open ? [] : this.summary(t, group, tally);
     // The figures take the room the name leaves, and go when there is too little (the tooltip
-    // keeps them). Roughly: the padding, chevron and icon; the name and its tag; the summary,
-    // count and buttons at the end.
-    const room = this.width - 12 - 50 - Math.ceil(group.label.length * 7) - (group.remote ? 18 : 0)
-      - summary.length * 30 - 60 - (space ? 30 : 0) - 8;
+    // keeps them). Roughly: the padding and icon; the name and its tag; the summary, and the
+    // count or the buttons that take its place at the end.
+    const room = this.width - 12 - 32 - Math.ceil(group.label.length * 7) - (group.remote ? 18 : 0)
+      - summary.length * 30 - 60 - (this.bySpace ? 30 : 0) - 8;
     const shown = reading ? statFigures(reading).slice(0, Math.max(0, Math.floor((room + STAT_GAP) / (STAT_WIDTH + STAT_GAP)))) : [];
     const tones = [t.muted, t.ansi3 ?? t.working, t.ansi1 ?? t.blocked];
     // Grouped by space, a machine's heading also starts a new space there. The machine is the
     // list's top level: larger than the sessions under it, and a line apart from the one above.
-    return root.h(HEIGHT.host + (state ? HEIGHT.hostState : 0)).px(8).gap(8).rounded(6)
-      .when(!first, el => el.mt(HEIGHT.hostGap).relative().child(this.divider(t)))
-      .hover(s => s.bg(t.hover))
-      .child(glyph(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))
-      .child(glyph(icon, logo ? 13 : 15).text_color(color))
+    // It stands out as a band of its own, its logo on a tile of the machine's color, centered
+    // where a session's icon is, so the two line up. The band sets machines apart: no hairline.
+    return root.h(HEIGHT.host + (state ? HEIGHT.hostState : 0)).px(6).gap(8).rounded(7)
+      .when(!first, el => el.mt(HEIGHT.hostGap)).mb(HEIGHT.hostBelow)
+      .bg(t.foreground + "0d").hover(s => s.bg(t.hover))
+      .child(div().size(20).flex_none().rounded(5).bg(color + "2e").flex().items_center().justify_center()
+        .child(glyph(icon, logo ? 12 : 13).text_color(color)))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().font_semibold().text_size(13.5).text_color(t.foreground).child(group.label))
@@ -1466,9 +1477,11 @@ export default class AgentSidebar extends View {
               .child(div().min_w(19).text_size(10).text_color(tones[f.level]).child(f.text)))))))
         .when(Boolean(state), el => el.child(div().text_size(10).text_color(group.layout === "loading" ? t.muted : t.blocked).child(state))))
       .children(summary)
-      .child(div().flex_none().min_w(14).text_size(10.5).text_color(t.muted).text_right().child(String(tally.all)))
+      .when(!pointed, el => el.child(div().flex_none().min_w(14).text_size(10.5).text_color(t.dim).text_right().child(String(tally.all))))
       .when(Boolean(space), el => el.child(space))
-      .child(add);
+      .when(Boolean(add), el => el.child(add))
+      .when(pointed || !open, el => el.child(div().w(12).flex_none().flex().items_center().justify_center()
+        .child(glyph(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))));
   }
 
   // A hairline in the middle of the space above a machine's heading.
@@ -1605,6 +1618,7 @@ export default class AgentSidebar extends View {
     if (this.plan && !compact) push(this.planBanner(t, preview), "plan", preview ? 108 : 40);
     if (this.single && compact) push(h_flex().h(30).flex_none().justify_center().items_center().child(this.newButton(t, local)));
     const firstAway = sections.findIndex(isAway);
+    const headless = !this.bySpace && !this.byProject && !cfg.statusHeadings;
     sections.forEach((group, i) => {
       // By project there is one list for every machine, under no heading.
       const headed = !this.single && !group.flat;
@@ -1617,10 +1631,14 @@ export default class AgentSidebar extends View {
         return;
       }
       for (const [j, section] of group.sections.entries()) {
-        push(this.section(t, group, section, j === 0), `section:${group.key}:${section.id}`, HEIGHT.section + (j ? HEIGHT.sectionGap : 0));
+        // Grouped by status, the rows' own marks say what each is doing: a gap sets the statuses
+        // apart, under no heading, unless the settings ask for headings. Nothing is folded then.
+        if (headless) {
+          if (j) push(div().h(HEIGHT.statusGap).flex_none(), `section:${group.key}:${section.id}`, HEIGHT.statusGap);
+        } else push(this.section(t, group, section, j === 0), `section:${group.key}:${section.id}`, HEIGHT.section + (j ? HEIGHT.sectionGap : 0));
         // A folded section still shows the session you are in: clicking a session that is done
         // makes it idle, and it must not vanish into a folded Idle.
-        const open = this.isOpen(`${group.key}:${section.id}`);
+        const open = headless || this.isOpen(`${group.key}:${section.id}`);
         for (const folder of section.folders) {
           // A heading only gathers: one session's folder is on its own row. Sessions with no
           // folder known are not a folder. Expanded, every row's second line names its folder, so
@@ -1628,7 +1646,7 @@ export default class AgentSidebar extends View {
           // Nor grouped by space: a space is the grouping.
           const grouped = cfg.folders && open && !this.expanded && !this.bySpace && !this.byProject && Boolean(folder.key) && folder.sessions > 1;
           if (grouped) push(this.folderHeading(t, group, section, folder), `folder:${group.key}:${section.id}:${folder.key}`, HEIGHT.folder);
-          for (const entry of folder.entries) if (open || entry.row.focused) add(entry.row, this.row(t, entry, section.id, now, grouped));
+          for (const entry of folder.entries) if (open || entry.row.focused) add(entry.row, this.row(t, entry, headless ? null : section.id, now, grouped));
         }
       }
       if (!group.rows.length) push(div().pl(headed ? 29 : 10).pr(12).pt(1).pb(5).text_size(11).text_color(t.muted)

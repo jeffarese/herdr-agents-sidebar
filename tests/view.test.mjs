@@ -66,7 +66,8 @@ function setup(initial = {}, saved = {}) {
     return inp;
   };
   const timers = [];
-  const sharedState = {};
+  // Most tests read the status headings; the default without them is tested on its own.
+  const sharedState = { "agent-sidebar.settings": { statusHeadings: true } };
   // Tasks started with cx.spawn run when a launcher test awaits h.settle(). The sidebar's own
   // never end, so its tests leave them queued.
   const tasks = [];
@@ -226,7 +227,9 @@ test("launcher starts a shell on its host and guards against a disconnect after 
 
 test("a host + opens the creation menu using Herdr overlay props, without rendering another sidebar", () => {
   const sidebar = setup();
-  find(sidebar.view.render(), "new-remote:work").props.on_click(null, sidebar.cx);
+  // The machine's buttons show while it is pointed at.
+  assert.equal(find(sidebar.view.render(), "new-remote:work"), null);
+  find(hover(sidebar, "host-remote:work"), "new-remote:work").props.on_click(null, sidebar.cx);
   const popup = setup(sidebar.overlays[0].props);
   const menu = popup.view.render();
   assert.ok(find(menu, "session-launcher"));
@@ -1192,7 +1195,7 @@ test("grouped by space, each space is a heading with its sessions; every copy fo
 test("each reachable machine is asked once what it is, and its heading shows its system's logo, else its kind's icon", async () => {
   const h = setup();
   h.state.machines.push({ name: "attic", layout: "unavailable" });
-  const icon = id => glyphs(find(h.view.render(), id)).map(g => g.props.src.split("/").pop())[1]; // after the chevron
+  const icon = id => glyphs(find(h.view.render(), id)).map(g => g.props.src.split("/").pop())[0]; // on its tile
   assert.deepEqual([icon("host-local"), icon("host-remote:work")], ["computer.svg", "server.svg"]);
   h.answer(async (_cmd, args, opts) => ({ code: 0, stdout: args[1] === background.KIND ? (opts.on === "work" ? "desktop\n" : "laptop\n") : "", stderr: "" }));
   let answers = 0;
@@ -1207,7 +1210,7 @@ test("each reachable machine is asked once what it is, and its heading shows its
   // and says it in its tooltip; an older answer with no system keeps the kind's icon.
   h.sharedState["agent-sidebar.systems"] = { "": "macos", work: "ubuntu" };
   assert.deepEqual([icon("host-local"), icon("host-remote:work")], ["os-macos.svg", "os-ubuntu.svg"]);
-  assert.equal(glyphs(find(h.view.render(), "host-remote:work"))[1].props.size, 13);
+  assert.equal(glyphs(find(h.view.render(), "host-remote:work"))[0].props.size, 12);
   assert.match(find(h.view.render(), "host-remote:work").props.tooltip, /work · Ubuntu desktop/);
   h.sharedState["agent-sidebar.systems"] = {};
   // Asked once: not again.
@@ -1289,7 +1292,7 @@ test("a space heading starts a session there, renames, recolors and opens Herdr'
   h.state.terminals[0].status = "blocked";
   assert.equal(find(hover(h, "section-local:blocked"), "space-new-local:blocked"), null);
   // Each machine's heading starts a new space there, only while grouped by space.
-  find(h.view.render(), "new-space-remote:work").props.on_click(null, h.cx);
+  find(hover(h, "host-remote:work"), "new-space-remote:work").props.on_click(null, h.cx);
   assert.deepEqual(h.commands.at(-1), { name: "space.new", args: { machine: "work" } });
   h.sharedState["agent-sidebar.group"] = "status";
   assert.equal(find(h.view.render(), "new-space-remote:work"), null);
@@ -1507,18 +1510,19 @@ test("expanded, the model gives way first on a crowded second line, and the tool
   assert.equal(find(root, "git-t3"), null); // working: what it does takes the folder's place
 });
 
-test("the machine heads the list, a line apart; a section is a quiet label with its status's mark in its color", () => {
+test("the machine heads the list, a band of its own; a section is a quiet label with its status's mark in its color", () => {
   const h = setup();
   h.state.terminals.push({ address: "t2", state: "live", status: "working", title: "Busy", program: { name: "Claude", agent: true } });
   let root = h.view.render();
-  // The machine's name is larger than the sessions' titles, and the second machine has a line above.
+  // The machine's name is larger than the sessions' titles; each machine is a band, with no line above.
   const label = (node, words) => !node || typeof node !== "object" ? null
     : node.nodes.includes(words) ? node : node.nodes.map(child => label(child, words)).find(Boolean) ?? null;
   assert.equal(label(find(root, "host-local"), "Local").props.text_size, 13.5);
   assert.equal(label(find(root, "agent-t2"), "Busy").props.text_size, 12.5);
   assert.equal(find(root, "host-local").nodes.some(node => node.props?.bg === "#border"), false);
   assert.equal(find(root, "host-remote:work").props.mt, 14);
-  assert.ok(find(root, "host-remote:work").nodes.some(node => node.props?.bg === "#border" && node.props.absolute !== undefined));
+  assert.equal(find(root, "host-remote:work").nodes.some(node => node.props?.bg === "#border"), false);
+  assert.ok(find(root, "host-remote:work").props.bg);
   // The label is muted; the color is in its mark, the one its rows wear.
   const working = find(root, "section-local:working");
   assert.equal(label(working, "Cooking").props.text_color, "#muted");
@@ -1821,7 +1825,7 @@ test("the gear's window is the sidebar's settings, in tabs: every choice is shar
     }
     return null;
   };
-  assert.deepEqual(tabs.map(tab => { find(h.view.render(), `tab-${tab}`).props.on_click(null, h.cx); return ids(find(h.view.render(), "sidebar-settings-list")).filter(id => /^set-[a-zA-Z]+$/.test(id)).length; }), [4, 9, 8, 4]);
+  assert.deepEqual(tabs.map(tab => { find(h.view.render(), `tab-${tab}`).props.on_click(null, h.cx); return ids(find(h.view.render(), "sidebar-settings-list")).filter(id => /^set-[a-zA-Z]+$/.test(id)).length; }), [5, 9, 8, 4]);
   find(h.view.render(), "tab-layout").props.on_click(null, h.cx);
   root = h.view.render();
   // Rows and grouping, each one of a few.
@@ -1830,10 +1834,11 @@ test("the gear's window is the sidebar's settings, in tabs: every choice is shar
   find(root, "set-group-project").props.on_click(null, h.cx);
   assert.deepEqual([h.sharedState["agent-sidebar.density"], h.sharedState["agent-sidebar.group"]], ["expanded", "project"]);
   assert.equal(at("set-group-project").props.aria_selected, true);
-  // Every switch is there, on by default but the effort's colors; a click turns it over.
+  // Every switch is there, on by default but the effort's colors and the status headings; a click
+  // turns it over.
   const keys = Object.keys(model.DEFAULTS).filter(key => typeof model.DEFAULTS[key] === "boolean");
-  assert.deepEqual(keys.filter(key => !model.DEFAULTS[key]), ["effortColors"]);
-  assert.equal(keys.length, 18);
+  assert.deepEqual(keys.filter(key => !model.DEFAULTS[key]), ["effortColors", "statusHeadings"]);
+  assert.equal(keys.length, 19);
   // Organize asks Claude Code or Codex, each with the families it has.
   assert.ok(at("set-organizeModel-sonnet") && !at("set-organizeCodex-terra"));
   at("set-organizeWith-codex").props.on_click(null, h.cx);
@@ -1841,6 +1846,7 @@ test("the gear's window is the sidebar's settings, in tabs: every choice is shar
   at("set-organizeCodex-sol").props.on_click(null, h.cx);
   assert.deepEqual([h.sharedState["agent-sidebar.settings"].organizeWith, h.sharedState["agent-sidebar.settings"].organizeCodex], ["codex", "sol"]);
   at("set-organizeWith-claude").props.on_click(null, h.cx);
+  delete h.sharedState["agent-sidebar.settings"].statusHeadings; // as it comes, not as setup() has it
   for (const key of keys) {
     const on = model.DEFAULTS[key];
     assert.equal(at(`set-${key}`).props.aria_selected, on, key);
@@ -1936,7 +1942,9 @@ test("each setting changes what the sidebar shows, and what it asks the machines
   assert.ok(ids(root).some(id => id.startsWith("folder-")));
   assert.match(text(find(root, "agent-t1")), /Fix login Bash · Run the tests Opus · xhigh 5m/);
   // Layout.
-  root = cfg({ folders: false, subagents: false, shells: false, away: false });
+  // As it comes, no status headings: a gap sets the statuses apart, and nothing is folded.
+  assert.equal(ids(root).some(id => id.startsWith("section-")), false);
+  root = cfg({ folders: false, subagents: false, shells: false, away: false, statusHeadings: true });
   assert.deepEqual(["agent-t1#a1", "agent-t9", "host-remote:attic"].map(id => has(root, id)), [false, false, false]);
   assert.deepEqual(ids(root).filter(id => id.startsWith("folder-")), []);
   assert.equal(text(find(root, "sessions-count")), "3");
@@ -2037,7 +2045,7 @@ test("the example copy shows example sessions, asks no machine anything, and hol
   h.view.width = 340;
   const root = h.view.render();
   const list = ids(root);
-  for (const id of ["host-local", "host-remote:studio", "host-remote:attic", "section-local:blocked", "agent-t5#a1", "git-t2", "closed", "organize", "settings"]) assert.ok(list.includes(id), id);
+  for (const id of ["host-local", "host-remote:studio", "host-remote:attic", "agent-t5#a1", "git-t2", "closed", "organize", "settings"]) assert.ok(list.includes(id), id);
   assert.match(text(find(root, "agent-t1")), /Rotate the API signing keys Asks · Rotate the staging keys too\?/);
   assert.match(text(find(root, "agent-studio/t1")), /Train the ranking model Bash · Train for 20 epochs Fable/);
   assert.match(text(find(root, "sessions-count")), /^11$/);

@@ -628,7 +628,7 @@ export const DEFAULTS = {
   model: true, effort: true, effortColors: false, activity: true, context: true, changes: true, pulls: true, age: true,
   addMachine: true, closed: true, cleanup: true, cleanupDays: 1,
   organize: true, organizeWith: "claude", organizeModel: "sonnet", organizeCodex: "terra", organizeEffort: "low",
-  animations: true,
+  animations: true, statusHeadings: false,
   // Terminals that carry any of these labels are left out of the list.
   hiddenLabels: [],
 };

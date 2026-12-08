@@ -21,6 +21,7 @@ export const SETTINGS_TABS = [
 const SWITCHES = {
   layout: [
     ["folders", "Folder headings", "Grouped by status with compact rows, sessions working in one folder sit under its name."],
+    ["statusHeadings", "Status headings", "Grouped by status, a heading names each status and folds it. Off, a gap sets them apart and each row's mark says what it is doing."],
     ["animations", "Animate changes", "Rows slide to their new place, and a new status fades in."],
   ],
   list: [
