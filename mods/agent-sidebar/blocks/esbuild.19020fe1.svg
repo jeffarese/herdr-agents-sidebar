@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="36" height="28" viewBox="0 0 36 28">
+<defs>
+<linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe780"/><stop offset=".55" stop-color="#ffcf00"/><stop offset="1" stop-color="#f0c300"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#ffffff" stop-opacity="0.5"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0.33999999999999997"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.3"/></linearGradient>
+<filter id="drop" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy=".7" stdDeviation=".55" flood-color="#000000" flood-opacity=".38"/></filter>
+<filter id="emboss" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy=".45" stdDeviation=".3" flood-color="#000000" flood-opacity="0.1"/></filter>
+
+</defs>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#fill)" filter="url(#drop)"/>
+
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#glow)"/>
+<rect x="1.65" y="1.4" width="32.7" height="24.7" rx="6.85" fill="none" stroke="url(#rim)" stroke-width=".7"/>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="none" stroke="#000000" stroke-opacity="0.16" stroke-width=".5"/>
+<g filter="url(#emboss)"><svg x="9.50" y="6.75" width="17.00" height="13.50" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet"><g fill="#1a1a1a"><path d="M12 0A12 12 0 000 12a12 12 0 0012 12 12 12 0 0012-12A12 12 0 0012 0zM6.718 5.282L13.436 12l-6.718 6.718-2.036-2.036L9.364 12 4.682 7.318zm7.2 0L20.636 12l-6.718 6.718-2.036-2.036L16.564 12l-4.682-4.682z"/></g></svg></g>
+</svg>

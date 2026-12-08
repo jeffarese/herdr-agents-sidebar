@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="36" height="28" viewBox="0 0 36 28">
+<defs>
+<linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a264ff"/><stop offset=".55" stop-color="#9046ff"/><stop offset="1" stop-color="#7f3ee0"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#ffffff" stop-opacity="0.26"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0.09"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/></linearGradient>
+<filter id="drop" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy=".7" stdDeviation=".55" flood-color="#000000" flood-opacity=".38"/></filter>
+<filter id="emboss" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy=".45" stdDeviation=".3" flood-color="#000000" flood-opacity="0.28"/></filter>
+
+</defs>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#fill)" filter="url(#drop)"/>
+
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#glow)"/>
+<rect x="1.65" y="1.4" width="32.7" height="24.7" rx="6.85" fill="none" stroke="url(#rim)" stroke-width=".7"/>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="none" stroke="#412073" stroke-opacity="0.55" stroke-width=".5"/>
+<g filter="url(#emboss)"><svg x="9.50" y="6.75" width="17.00" height="13.50" viewBox="0 0 1200 1200" preserveAspectRatio="xMidYMid meet"><g fill="none">
+<rect width="1200" height="1200" rx="260" fill="#ffffff"/>
+<mask id="m-mask0_1106_4856" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="272" y="202" width="655" height="796">
+<path d="M926.578 202.793H272.637V997.857H926.578V202.793Z" fill="#9046ff"/>
+</mask>
+<g mask="url(#m-mask0_1106_4856)">
+<path d="M398.554 818.914C316.315 1001.03 491.477 1046.74 620.672 940.156C658.687 1059.66 801.052 970.473 852.234 877.795C964.787 673.567 919.318 465.357 907.64 422.374C827.637 129.443 427.623 128.946 358.8 423.865C342.651 475.544 342.402 534.18 333.458 595.051C328.986 625.86 325.507 645.488 313.83 677.785C306.873 696.424 297.68 712.819 282.773 740.645C259.915 783.881 269.604 867.113 387.87 823.883L399.051 818.914H398.554Z" fill="#9046ff"/>
+<path d="M636.123 549.353C603.328 549.353 598.359 510.097 598.359 486.742C598.359 465.623 602.086 448.977 609.293 438.293C615.504 428.852 624.697 424.131 636.123 424.131C647.555 424.131 657.492 428.852 664.447 438.541C672.398 449.474 676.623 466.12 676.623 486.742C676.623 525.998 661.471 549.353 636.375 549.353H636.123Z" fill="#ffffff"/>
+<path d="M771.24 549.353C738.445 549.353 733.477 510.097 733.477 486.742C733.477 465.623 737.203 448.977 744.41 438.293C750.621 428.852 759.814 424.131 771.24 424.131C782.672 424.131 792.609 428.852 799.564 438.541C807.516 449.474 811.74 466.12 811.74 486.742C811.74 525.998 796.588 549.353 771.492 549.353H771.24Z" fill="#ffffff"/>
+</g>
+</g></svg></g>
+</svg>

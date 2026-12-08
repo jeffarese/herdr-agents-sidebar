@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="36" height="28" viewBox="0 0 36 28">
+<defs>
+<linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ab8cd"/><stop offset=".55" stop-color="#3babc3"/><stop offset="1" stop-color="#3496ac"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#ffffff" stop-opacity="0.26"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0.09"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/></linearGradient>
+<filter id="drop" x="-10%" y="-10%" width="120%" height="135%"><feDropShadow dx="0" dy=".7" stdDeviation=".55" flood-color="#000000" flood-opacity=".38"/></filter>
+<filter id="emboss" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy=".45" stdDeviation=".3" flood-color="#000000" flood-opacity="0.28"/></filter>
+
+</defs>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#fill)" filter="url(#drop)"/>
+
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="url(#glow)"/>
+<rect x="1.65" y="1.4" width="32.7" height="24.7" rx="6.85" fill="none" stroke="url(#rim)" stroke-width=".7"/>
+<rect x="1.25" y="1" width="33.5" height="25.5" rx="7.25" fill="none" stroke="#1b4d58" stroke-opacity="0.55" stroke-width=".5"/>
+<g filter="url(#emboss)"><svg x="9.50" y="6.75" width="17.00" height="13.50" viewBox="0 2.5 23.999 18.999" preserveAspectRatio="xMidYMid meet"><g fill="#ffffff"><path d="M10.773 2.878c-.013 1.434.322 4.624.445 5.734l-8.558 3.83c-.56-.959-.98-2.304-1.237-3.38l-.06.027c-.205.09-.406.053-.494-.088l-.011-.018-.82-1.506c-.058-.105-.05-.252.024-.392a.78.78 0 0 1 .358-.331l9.824-4.207c.146-.064.299-.063.4.004.106.062.127.128.13.327Zm.68 7c.523 1.97.675 2.412.832 2.818l-7.263 3.7a19.35 19.35 0 0 1-1.81-2.83l8.24-3.689Zm12.432 8.786h.003c.283.402-.047.657-.153.698l-.947.37c.037.125.035.319-.217.414l-.736.287c-.229.09-.398-.059-.42-.2l-.025-.125c-4.427 1.784-7.94 1.685-10.696.647-1.981-.745-3.576-1.983-4.846-3.379l6.948-3.54c.721 1.431 1.586 2.454 2.509 3.178 2.086 1.638 4.415 1.712 5.793 1.563l-.047-.233c-.015-.077.007-.135.086-.165l.734-.288a.302.302 0 0 1 .342.086l.748-.288a.306.306 0 0 1 .341.086l.583.89Z"/></g></svg></g>
+</svg>

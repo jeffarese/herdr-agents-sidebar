@@ -2,7 +2,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, knownAgents, machines, spaces, panes, focused, run, exec, home, appHome, window, readTextFile, writeTextFile, closeOverlay, props, shared, setShared } from "herdr";
-import { newSessionAction } from "./model.js";
+import { newSessionAction, blockOf, blockFile, BLOCK_RATIO } from "./model.js";
 import {
   RECENT_KEY, LAST_KEY, SCAN_KEY, AGENTS_KEY, SCAN_MS, SCAN, LIST, GROUPS, machineKey, basename, tilde,
   parseScan, parseList, pathQuery, knownFolders, searchFolders, insideFolders, remember, placement,
@@ -574,9 +574,7 @@ export function renderLauncher(view) {
   const programRow = (program, i) => {
     const id = program ? `launch-${program.key}` : "launch-shell";
     const name = program ? program.name : "Shell";
-    const icon = !program ? svg("icons/shell.svg").size(15).flex_none().text_color(t.muted)
-      : !program.icon ? glyph("agent", 15).text_color(t.muted)
-        : program.tint ? svg(program.icon).size(15).flex_none().text_color(t.foreground) : image(program.icon).size(15).flex_none();
+    const icon = programIcon(t, program, 15);
     const on = (program?.key ?? null) === usual;
     const hint = on ? "↵" : i < 9 ? `⌥${i + 1}` : "";
     // One started in the person's own way says how, unless its name already does.
@@ -639,9 +637,14 @@ function iconButton(t, id, icon, tip, action, { danger = false } = {}) {
     .on_click((_e, cx) => { cx?.stop_propagation(); action(cx); cx?.notify(); }).child(drawn);
 }
 
-const programIcon = (t, program, size = 15) => !program ? svg("icons/shell.svg").size(size).flex_none().text_color(t.muted)
-  : !program.icon ? glyph("agent", size).text_color(t.muted)
-    : program.tint ? svg(program.icon).size(size).flex_none().text_color(t.foreground) : image(program.icon).size(size).flex_none();
+// A program's block icon (blocks/, see blockFile), `size` high; else its own icon. null is the shell.
+function programIcon(t, program, size = 15) {
+  const block = blockOf(program);
+  if (block) return image(`${ART}${blockFile(block)}`).w(Math.round(size * BLOCK_RATIO)).h(size).flex_none();
+  return !program ? svg("icons/shell.svg").size(size).flex_none().text_color(t.muted)
+    : !program.icon ? glyph("agent", size).text_color(t.muted)
+      : program.tint ? svg(program.icon).size(size).flex_none().text_color(t.foreground) : image(program.icon).size(size).flex_none();
+}
 
 // The title of a screen behind the picker, with the way back.
 function backHeader(view, t, title, note) {

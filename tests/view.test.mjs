@@ -312,26 +312,26 @@ test("sub-agents sit under their parent and lift it into their most urgent secti
   // Each sub-agent gets a branch from the vertical line to its icon; the last ends in a rounded corner.
   const lines = node => node.nodes.filter(n => n?.props?.absolute !== undefined && n.props.left !== undefined).map(n => n.props);
   assert.deepEqual(lines(find(root, "agent-t2")).map(({ left, top, w, h: high }) => ({ left, top, w, h: high })), [
-    { left: 16, top: 0, w: 1, h: 28 },
-    { left: 17, top: 13.5, w: 4, h: 1 },
+    { left: 21, top: 0, w: 1, h: 28 },
+    { left: 22, top: 13.5, w: 4, h: 1 },
   ]);
   assert.deepEqual(lines(find(root, "agent-t3")).map(({ left, top, w, h: high, rounded_bl }) => ({ left, top, w, h: high, rounded_bl })), [
-    { left: 16, top: 0, w: 5, h: 14.5, rounded_bl: 6 },
+    { left: 21, top: 0, w: 5, h: 14.5, rounded_bl: 6 },
   ]);
   // Expanded rows and deeper sub-agents align with the larger icons and keep outer rails straight.
   h.sharedState["agent-sidebar.density"] = "expanded";
   h.state.terminals.push({ address: "t4", state: "live", status: "working", parent: "t2", program: { name: "Claude", agent: true }, title: "Grandchild" });
   const expanded = h.view.render();
   assert.deepEqual(lines(find(expanded, "agent-t2")).map(({ left, top, w, h: high }) => ({ left, top, w, h: high })), [
-    { left: 17, top: 0, w: 1, h: 40 },
-    { left: 18, top: 19.5, w: 3, h: 1 },
+    { left: 22, top: 0, w: 1, h: 40 },
+    { left: 23, top: 19.5, w: 3, h: 1 },
   ]);
   assert.deepEqual(lines(find(expanded, "agent-t4")).map(({ left, top, w, h: high, rounded_bl }) => ({ left, top, w, h: high, rounded_bl })), [
-    { left: 17, top: 0, w: 1, h: 40, rounded_bl: undefined },
-    { left: 31, top: 0, w: 4, h: 20.5, rounded_bl: 6 },
+    { left: 22, top: 0, w: 1, h: 40, rounded_bl: undefined },
+    { left: 38, top: 0, w: 4, h: 20.5, rounded_bl: 6 },
   ]);
   assert.deepEqual(lines(find(expanded, "agent-t3")).map(({ left, top, w, h: high, rounded_bl }) => ({ left, top, w, h: high, rounded_bl })), [
-    { left: 17, top: 0, w: 4, h: 20.5, rounded_bl: 6 },
+    { left: 22, top: 0, w: 4, h: 20.5, rounded_bl: 6 },
   ]);
 });
 
@@ -492,6 +492,8 @@ test("Claude Code's own sub-agents sit under their session, open it, and count a
   h.view.work = new Map([["t1", { at: now, session: { status: "busy" }, goal: null, shells: [], subagents: [
     { id: "a1", type: "general-high", description: "Review the repo", background: true, started: now - 3 * 60000 },
   ] }]]);
+  // Room for the sub-agent's type beside its title, after the block icon.
+  h.view.width = 340;
   let root = h.view.render();
   const list = find(root, "host-agent-list").nodes.map(n => n.props.id);
   assert.deepEqual(list.slice(0, 4), ["host-local", "section-local:working", "agent-t1", "agent-t1#a1"]);
@@ -2042,7 +2044,7 @@ test("Organize can ask Codex instead: the latest model of the family chosen, rea
 
 test("the example copy shows example sessions, asks no machine anything, and holds nothing of anyone's", () => {
   const h = setup({ demo: true });
-  h.view.width = 340;
+  h.view.width = 356;
   const root = h.view.render();
   const list = ids(root);
   for (const id of ["host-local", "host-remote:studio", "host-remote:attic", "agent-t5#a1", "git-t2", "closed", "organize", "settings"]) assert.ok(list.includes(id), id);

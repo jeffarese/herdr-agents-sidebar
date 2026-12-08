@@ -1,0 +1,219 @@
+{
+  "_doc": "Our choices on top of Herdr's program table: card (the block's color), glyph (the mark's color), source (another glyph: scripts/blocks/glyphs/<name>.svg or a path in Herdr's home), keep (draw the source in its own colors), bleed (a logo that is a whole app icon fills the card), white (what white over other colors becomes: the card's color by default, \"none\" for a background to drop), scale (the mark's size, 1 = normal). Keys are Herdr's program keys; shell-<name> are the shells, which Herdr lists as one program.",
+  "claude": {
+    "card": "#d97757",
+    "glyph": "#ffffff"
+  },
+  "codex": {
+    "card": "#3d46f2",
+    "glyph": "#ffffff",
+    "white": "none",
+    "scale": 1.1
+  },
+  "pi": {
+    "card": "#1b1b1f",
+    "glyph": "#ffffff"
+  },
+  "pig": {
+    "card": "#e6f5ee",
+    "keep": true
+  },
+  "opencode": {
+    "card": "#f4f4f5",
+    "glyph": "#111113"
+  },
+  "cursor": {
+    "card": "#121214",
+    "glyph": "#ffffff"
+  },
+  "copilot": {
+    "card": "#6e40c9",
+    "glyph": "#ffffff"
+  },
+  "amp": {
+    "card": "#f34e3f",
+    "glyph": "#ffffff"
+  },
+  "grok": {
+    "card": "#141416",
+    "glyph": "#ffffff"
+  },
+  "dsh-tui": {
+    "card": "#334155",
+    "glyph": "#ffffff"
+  },
+  "goose": {
+    "card": "#f4f4f5",
+    "glyph": "#111113"
+  },
+  "antigravity": {
+    "card": "#f7f8fa",
+    "keep": true
+  },
+  "kimi": {
+    "card": "#141416",
+    "keep": true
+  },
+  "kiro": {
+    "card": "#9046ff",
+    "glyph": "#ffffff"
+  },
+  "hermes": {
+    "card": "#eef2fb",
+    "glyph": "#1e3a8a"
+  },
+  "mastracode": {
+    "card": "#141416",
+    "glyph": "#ffffff"
+  },
+  "qoder": {
+    "card": "#11a36b",
+    "glyph": "#ffffff"
+  },
+  "muse": {
+    "card": "#db2777",
+    "glyph": "#ffffff"
+  },
+  "crush": {
+    "card": "#ff2f97",
+    "glyph": "#ffffff"
+  },
+  "command-code": {
+    "card": "#0f766e",
+    "glyph": "#ffffff"
+  },
+  "prime-agent": {
+    "card": "#141416",
+    "glyph": "#ffffff"
+  },
+  "gemini": {
+    "card": "#4f6bed",
+    "glyph": "#ffffff"
+  },
+  "ollama": {
+    "card": "#f4f4f5",
+    "glyph": "#111113"
+  },
+  "omp": {
+    "card": "#3f3f46",
+    "glyph": "#ffffff"
+  },
+  "agent": {
+    "card": "#4b5563",
+    "glyph": "#f3f4f6"
+  },
+  "program": {
+    "card": "#3a3f4b",
+    "glyph": "#e5e7eb"
+  },
+  "shell": {
+    "card": "#16241a",
+    "glyph": "#4ec95f",
+    "source": "shell"
+  },
+  "shell-bash": {
+    "name": "bash",
+    "card": "#1d2a1c",
+    "glyph": "#6cc644",
+    "source": "shell-bash"
+  },
+  "shell-zsh": {
+    "name": "zsh",
+    "card": "#2e2a6b",
+    "glyph": "#c4b5fd",
+    "source": "shell-zsh"
+  },
+  "shell-fish": {
+    "name": "fish",
+    "card": "#0b5a85",
+    "glyph": "#e0f4ff",
+    "source": "shell-fish",
+    "scale": 1.15
+  },
+  "shell-nu": {
+    "name": "Nushell",
+    "card": "#2f9e6e",
+    "glyph": "#ffffff",
+    "source": "shell-nu"
+  },
+  "shell-pwsh": {
+    "name": "PowerShell",
+    "card": "#2563b8",
+    "glyph": "#ffffff",
+    "source": "shell-pwsh"
+  },
+  "shell-cmd": {
+    "name": "cmd",
+    "card": "#101010",
+    "glyph": "#d4d4d4",
+    "source": "shell-cmd"
+  },
+  "nano": {
+    "card": "#3b4a6b",
+    "glyph": "#ffffff"
+  },
+  "less": {
+    "card": "#57534e",
+    "glyph": "#ffffff"
+  },
+  "gh": {
+    "card": "#24292f",
+    "glyph": "#ffffff"
+  },
+  "rg": {
+    "card": "#0e7490",
+    "glyph": "#ffffff"
+  },
+  "make": {
+    "card": "#a16207",
+    "glyph": "#ffffff"
+  },
+  "bun": {
+    "card": "#fbf0df",
+    "glyph": "#2a1d12"
+  },
+  "deno": {
+    "card": "#f4f4f5",
+    "glyph": "#111113"
+  },
+  "cargo": {
+    "card": "#ce422b",
+    "glyph": "#ffffff"
+  },
+  "java": {
+    "card": "#e76f00",
+    "glyph": "#ffffff"
+  },
+  "lua": {
+    "card": "#000080",
+    "glyph": "#ffffff"
+  },
+  "next": {
+    "card": "#0a0a0a",
+    "glyph": "#ffffff"
+  },
+  "vercel": {
+    "card": "#0a0a0a",
+    "glyph": "#ffffff"
+  },
+  "chrome": {
+    "card": "#f7f8fa",
+    "keep": true,
+    "scale": 1.05
+  },
+  "browser": {
+    "name": "Browser",
+    "card": "#1a73e8",
+    "glyph": "#ffffff",
+    "source": "browser"
+  },
+  "agent-prism": {
+    "card": "#15171c",
+    "keep": true,
+    "scale": 1.38
+  },
+  "freehand": {
+    "card": "#1b1b1f",
+    "bleed": true
+  }
+}

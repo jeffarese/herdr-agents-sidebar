@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { build, groups, counts, modelName, fitWhere, canMove, moveArgs, organizeBrief, organizePlan, latestCodex, organizeAnswer, ORGANIZE_SCHEMA, activityText, tokens, stale, ended, remember, resumeAction, canReply, canRename, renameAction, openAction, newSessionAction, sectionize, duration, backgroundLines, shortPath, holdDone, dropLeaving, LEAVE_MS , statFigures, statsText } from "../mods/agent-sidebar/model.js";
+import { build, groups, counts, modelName, fitWhere, canMove, moveArgs, organizeBrief, organizePlan, latestCodex, organizeAnswer, ORGANIZE_SCHEMA, activityText, tokens, stale, ended, remember, resumeAction, canReply, canRename, renameAction, openAction, newSessionAction, sectionize, duration, backgroundLines, shortPath, holdDone, dropLeaving, LEAVE_MS , statFigures, statsText, blockOf } from "../mods/agent-sidebar/model.js";
 
 const program = { key: "claude", name: "Claude Code", agent: true };
 const terminal = (address, status = "idle", extra = {}) => ({ address, status, state: "live", program, title: "Fix login", ...extra });
@@ -493,4 +493,30 @@ test("a Chrome pane goes with the session that opened it, else its tab's agent, 
   assert.deepEqual(at("work/t1").browsers.map(b => [b.address, b.title]), [["work/t3", "Checkout"]]);
   assert.deepEqual(at("work/t2").browsers.map(b => b.address), ["work/t4"]);
   assert.deepEqual(at("work/t5").browsers, []);
+});
+
+test("a session agp runs is marked: agp is its terminal's foreground process", () => {
+  const rows = build(world({ terminals: [
+    terminal("t1", "working", { foreground: { name: "agp", argv: ["claude"], pid: 1 } }),
+    terminal("t2", "working", { foreground: { name: "/Users/me/.local/bin/agp", pid: 2 } }),
+    terminal("t3", "working", { foreground: { name: "claude", pid: 3 } }),
+    terminal("t4", "working", { foreground: { name: "agp-companion", pid: 4 } }),
+    terminal("t5"),
+  ] }));
+  const agp = address => rows.find(r => r.address === address).agp;
+  assert.deepEqual(["t1", "t2", "t3", "t4", "t5"].map(agp), [true, true, false, false, false]);
+});
+
+test("each program draws its block; shells by what runs; agp's sessions agp's; none without a block", () => {
+  assert.equal(blockOf({ key: "claude", name: "Claude Code" }), "claude");
+  assert.equal(blockOf({ key: "claude" }, { agp: true }), "agent-prism");
+  assert.equal(blockOf({ key: "shell", name: "zsh" }), "shell-zsh");
+  assert.equal(blockOf({ key: "shell", name: "-bash" }), "shell-bash");
+  assert.equal(blockOf({ key: "shell", name: "pwsh.exe" }), "shell-pwsh");
+  assert.equal(blockOf({ key: "shell", name: "tcsh" }), "shell");
+  assert.equal(blockOf(null), "shell");
+  assert.equal(blockOf(null, { kind: "agent" }), "agent");
+  assert.equal(blockOf(null, { kind: "process" }), "program");
+  assert.equal(blockOf({ key: "my-own-tool", name: "Mine" }), null);
+  assert.equal(blockOf({ icon: null }), null);
 });

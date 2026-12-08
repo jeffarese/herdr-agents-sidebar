@@ -2,14 +2,18 @@ import { sidebarButton } from "./sidebar-rail.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, focused, theme, settings, run, hc, notify, setAgentOrder, nextCommand, openOverlay, closeOverlay, props, shared, setShared, updates, exec, pickFolder, readTextFile, home, window, appHome, keys } from "herdr";
-import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText } from "./model.js";
+import { build, groups, counts, WORDS, BACKGROUND, modelName, fitWhere, activityText, tokens, canMove, movable, moveArgs, canReply, canRename, renameAction, NAMES_KEY, stale, ended, remember, resumeAction, organizeBrief, organizePlan, previewOf, latestCodex, organizeAnswer, ORGANIZE_SYSTEM, ORGANIZE_SCHEMA, folderKey, DENSITY_KEY, GROUP_KEY, SETTINGS_KEY, settingsOf, STALE_SESSION_MS, openAction, closeAction, duration, backgroundLines, machineOf, shortPath, holdDone, dropLeaving, statFigures, statsText, blockOf, blockFile, BLOCK_RATIO } from "./model.js";
 import { PROBE, PROBE_MS, KIND, CHANGES, PULLS, STATS, STATS_MS, STATS_STALE_MS, parseChanges, parsePulls, machineKind, parseProbe, machineOs, parseStats, snapshotStats, probeArgs, probeTargets, workOf, signature } from "./background.js";
 import { initLauncher, renderLauncher, LAUNCHER } from "./launcher.js";
 import { initSettings, renderSettings, SETTINGS } from "./settings.js";
 import { demo } from "./demo.js";
+import { AGENTS_KEY } from "./folders.js";
 
 const ART = "mods/agent-sidebar/";
 const glyph = (name, size = 14) => svg(`${ART}${name}.svg`).size(size).flex_none();
+// A block icon `size` high is this wide. A sub-agent sits DEPTH_STEP further in than its parent.
+const blockWidth = size => Math.round(size * BLOCK_RATIO);
+const DEPTH_STEP = 16;
 // "cmd-g" as it is pressed: "⌘G" on a Mac, "Ctrl+G" elsewhere.
 function keyLabel(stroke, mac) {
   const names = mac ? { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super" };
@@ -723,7 +727,7 @@ export default class AgentSidebar extends View {
       .child(glyph(open ? "chevron-down" : "chevron-right", 10).text_color(t.dim));
     if (!open) return [heading];
     const forget = entry => setShared(CLOSED_KEY, (this.x.shared(CLOSED_KEY) ?? []).filter(other => other.session !== entry.session));
-    return [heading, ...closed.map(entry => h_flex().id(`closed-${entry.session}`).h(26).flex_none().rounded(6).pl(8).pr(6).gap(8).items_center()
+    return [heading, ...closed.map(entry => h_flex().id(`closed-${entry.session}`).h(26).flex_none().rounded(6).pl(11).pr(6).gap(10).items_center()
       .role("button").accessibility_label(`Reopen ${entry.title}`).cursor_pointer().hover(s => s.bg(t.hover))
       .tooltip([`Reopen ${entry.title}`, this.single ? "" : entry.machine ?? "Local", entry.cwd, `claude --resume ${entry.session}`].filter(Boolean).join("\n"))
       .on_click((_e, cx) => {
@@ -1009,27 +1013,36 @@ export default class AgentSidebar extends View {
     return box.tooltip(word).child(div().size(7).rounded(4).border(1.5).border_color(row.status === "idle" ? (t.idle ?? t.dim) : t.dim));
   }
 
+  // A program's block icon, `size` high; else its own icon, `size` square. A session run through
+  // agent-prism (agp) shows agp's, not its agent's: the tooltip names the agent. Its sub-agents
+  // keep their own.
   program(t, row, size = 16) {
-    const p = row.program;
+    const block = blockOf(row.program, { agp: Boolean(row.agp) && !row.inner, kind: row.kind });
+    if (block) return image(`${ART}${blockFile(block)}`).w(blockWidth(size)).h(size).flex_none();
+    const p = row.agp && !row.inner ? this.agpProgram() : row.program;
     if (!p?.icon) return row.kind === "agent" ? glyph("agent", size).text_color(t.muted) : svg("icons/shell.svg").size(size).flex_none().text_color(t.muted);
     return p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground)
       : image(p.icon).w(size).h(size).flex_none();
   }
 
-  // A session's icon, with the browser panes it opened stacked on it: Chrome's icon overlapping
-  // its lower right, in the gap before the title, so titles stay in line. A click on it shows
-  // the browser pane. `ring`: the row's background, around the badge.
+  // A session's icon, with the browser panes it opened stacked on it, as a deck: a smaller block
+  // tucked under its lower right, in the gap before the title, so titles stay in line. A click
+  // on it shows the browser pane. `ring`: the row's background, around the small one.
   icons(t, row, size, ring) {
     const icon = this.program(t, row, size);
     const browsers = row.browsers ?? [];
     if (!browsers.length) return icon;
     const b = browsers.find(b => b.focused) ?? browsers[0];
-    const small = Math.round(size * 0.75);
+    const small = Math.round(size * 0.72);
+    const smallBlock = blockOf(b.program, { kind: "process" });
     const name = b.program?.name || "Chrome";
     const tip = [...browsers.map(b => `${b.program?.name || "Chrome"}: ${b.title}`), browsers.length > 1 ? "Click to show the first" : "Click to show it"].join("\n");
-    return div().relative().flex_none().size(size).child(icon)
-      .child(div().id(`browser-${row.address}`).absolute().left(size - 8).top(size - small + 1)
-        .size(small + 3).rounded_full().bg(ring).border(1.5).border_color(ring)
+    const wide = blockOf(row.program, { agp: Boolean(row.agp) && !row.inner, kind: row.kind }) ? blockWidth(size) : size;
+    return div().relative().flex_none().w(wide).h(size).child(icon)
+      .child(div().id(`browser-${row.address}`).absolute()
+        .when(Boolean(smallBlock), el => el.left(wide - blockWidth(small) + 4).top(size - small + 3).w(blockWidth(small) + 2).h(small + 2).rounded(Math.round(small / 3.5)))
+        .when(!smallBlock, el => el.left(size - 8).top(size - small + 1).size(small + 3).rounded_full())
+        .bg(ring).border(1).border_color(ring)
         .flex().items_center().justify_center()
         .role("button").accessibility_label(`Show ${name}: ${b.title}`).tooltip(tip)
         .when(b.available, el => el.cursor_pointer())
@@ -1042,12 +1055,23 @@ export default class AgentSidebar extends View {
         .child(this.program(t, { program: b.program, kind: "process" }, small)));
   }
 
+  // agent-prism as Herdr knows it (programs.json, run "agp"), for the same logo the app shows
+  // for it everywhere else; else the copy of that logo this mod carries. Read once in a while.
+  agpProgram() {
+    const now = Date.now();
+    if (this.agpKnown && now - this.agpKnown.at < 10_000) return this.agpKnown.program;
+    const known = (this.x.shared(AGENTS_KEY)?.[""] ?? []).find(p => p?.run?.[0] === "agp" && p.icon);
+    const program = known ?? { key: "agent-prism", name: "agent-prism", icon: `${ART}agp.svg`, tint: false };
+    this.agpKnown = { at: now, program };
+    return program;
+  }
+
   tip(row, now, info = null) {
     // With one machine there is nothing to tell apart.
     const host = this.single ? "" : row.machine == null ? "Local" : `Remote · ${row.machine}`;
     const kind = row.inner ? (row.inBackground ? "Sub-agent, in the background" : "Sub-agent")
       : row.kind === "shell" ? "Shell" : row.kind === "process" ? "Program" : "Agent";
-    const context = [...new Set([kind, row.space === row.title ? "" : row.space, !row.inner && row.program?.name].filter(Boolean))].join(" · ");
+    const context = [...new Set([kind, row.space === row.title ? "" : row.space, !row.inner && row.program?.name, !row.inner && row.agp && "via agent-prism"].filter(Boolean))].join(" · ");
     const word = !row.background.length ? WORDS[row.status]
       : row.background.some(reason => reason !== "goal") ? "Cooking in the background" : "Goal active";
     const state = !row.available ? "Unavailable" : row.kind === "agent" && row.since ? `${word} · ${duration(now - row.since)}` : word;
@@ -1173,7 +1197,8 @@ export default class AgentSidebar extends View {
     // size, after icon, age and mark.
     const short = row.cwd ? shortPath(row.cwd) : "";
     const folder = row.inner ? row.space : row.cwd ? (short === "~" ? "~" : row.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) : "";
-    const indent = 8 + depth * 14 + (grouped ? GROUPED_INDENT : 0);
+    // Room around the icon: 11 before it, 10 after it.
+    const indent = 11 + depth * DEPTH_STEP + (grouped ? GROUPED_INDENT : 0);
     // Its model and effort, in words. Expanded, on the second line, always: the name in full
     // ("Opus 5.5") where the folder leaves room, else its family, and a folder too long for what
     // is left gives way from its start. Compact, after the title when both fit, else the effort
@@ -1188,7 +1213,7 @@ export default class AgentSidebar extends View {
     // With the model off, the effort stands alone.
     const name = known && (cfg.model ? known : { family: "", label: "" });
     const effort = known && cfg.effort && row.effort ? row.effort : "";
-    const px = (Number.isFinite(this.width) ? this.width : WIDE) - 104 - indent;
+    const px = (Number.isFinite(this.width) ? this.width : WIDE) - 111 - indent;
     const said = label => [label, effort].filter(Boolean).join(" · ");
     // What it is doing or asking, while it works or needs you: in place of the folder, which
     // stays in the tooltip.
@@ -1262,7 +1287,7 @@ export default class AgentSidebar extends View {
     return h_flex().id(`agent-${row.address}`).h(expanded ? ROW.expanded : ROW.compact).flex_none().min_w(0)
       .role("list_box_option").aria_selected(on || picked).accessibility_label(tip)
       .relative().rounded(6).overflow_hidden()
-      .pl(indent).pr(6).gap(8).items_center()
+      .pl(indent).pr(6).gap(10).items_center()
       .when(row.available, el => el.cursor_pointer())
       .when(on || picked, el => el.bg(t.selected))
       .on_hover((inside, cx) => {
@@ -1300,9 +1325,11 @@ export default class AgentSidebar extends View {
       // one's icon and a rounded corner at the last.
       .when(depth > 0, el => {
         const high = expanded ? ROW.expanded : ROW.compact;
-        const arm = expanded ? 4 : 5;
+        // From a row's start back to the middle of its parent's icon, a level up.
+        const back = Math.round(DEPTH_STEP - blockWidth(expanded ? 18 : 16) / 2);
+        const arm = back - 1;
         const color = t.dim + "80";
-        const at = d => indent - (depth - d) * 14 - (expanded ? 5 : 6);
+        const at = d => indent - (depth - d) * DEPTH_STEP - back;
         const x = at(depth);
         for (const d of entry.rails ?? []) el = el.child(div().absolute().left(at(d)).top(0).w(1).h(high).bg(color));
         if (entry.last) return el.child(div().absolute().left(x).top(0).w(arm).h(high / 2 + 0.5).border_l(1).border_b(1).rounded_bl(6).border_color(color));
@@ -1481,7 +1508,7 @@ export default class AgentSidebar extends View {
     // The figures take the room the name leaves, and go when there is too little (the tooltip
     // keeps them). Roughly: the padding and icon; the name and its tag; the summary, and the
     // count or the buttons that take its place at the end.
-    const room = this.width - 12 - 32 - Math.ceil(group.label.length * 7) - (group.remote ? 18 : 0)
+    const room = this.width - 18 - 32 - Math.ceil(group.label.length * 7) - (group.remote ? 18 : 0)
       - summary.length * 30 - 60 - (this.bySpace ? 30 : 0) - 8;
     const shown = reading ? statFigures(reading).slice(0, Math.max(0, Math.floor((room + STAT_GAP) / (STAT_WIDTH + STAT_GAP)))) : [];
     const tones = [t.muted, t.ansi3 ?? t.working, t.ansi1 ?? t.blocked];
@@ -1489,10 +1516,10 @@ export default class AgentSidebar extends View {
     // list's top level: larger than the sessions under it, and a line apart from the one above.
     // It stands out as a band of its own, its logo on a tile of the machine's color, centered
     // where a session's icon is, so the two line up. The band sets machines apart: no hairline.
-    return root.h(HEIGHT.host + (state ? HEIGHT.hostState : 0)).px(6).gap(8).rounded(7)
+    return root.h(HEIGHT.host + (state ? HEIGHT.hostState : 0)).px(9).gap(8).rounded(7)
       .when(!first, el => el.mt(HEIGHT.hostGap)).mb(HEIGHT.hostBelow)
       .bg(t.foreground + "0d").hover(s => s.bg(t.hover))
-      .child(div().size(20).flex_none().rounded(5).bg(color + "2e").flex().items_center().justify_center()
+      .child(div().w(25).h(20).flex_none().rounded(6).bg(color + "2e").flex().items_center().justify_center()
         .child(glyph(icon, logo ? 12 : 13).text_color(color)))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()

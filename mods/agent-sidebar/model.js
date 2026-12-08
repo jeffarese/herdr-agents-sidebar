@@ -1,5 +1,6 @@
 // Pure presentation model. Machine identity comes from Herdr, never from a folder name.
 import { STALE_MS } from "./background.js";
+import { BLOCKS } from "./blocks.js";
 
 export const WORDS = { blocked: "Needs you", done: "Done", working: "Cooking", idle: "Idle", unknown: "No status" };
 const PRIORITY = { blocked: 60, done: 50, working: 40 };
@@ -98,6 +99,8 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
       // Browser panes that went with it (stackBrowsers).
       browsers: [],
       browser: isBrowser(terminal), owner: ownerOf(terminal, machine),
+      // Started through agent-prism (agp), which runs the agent under it: agp's logo is its icon.
+      agp: viaAgp(terminal),
     });
   }
   stackBrowsers(rows);
@@ -117,6 +120,30 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
 // it, as an icon beside that one's. Which: the terminal its `chrome-pane.owner` label names, else
 // the session of its tab, an agent first. One with neither keeps its own row. Changes `rows`.
 const BROWSER_OWNER = "chrome-pane.owner";
+// agp stays the terminal's foreground process and runs the agent in a terminal of its own.
+const viaAgp = terminal => /(^|\/)agp$/.test(terminal?.foreground?.name ?? "");
+
+// Block icons (blocks/<key>.<hash>.svg, built by scripts/blocks/build.mjs): a card in the program's
+// color with its mark on it, 9 wide for 7 high. Herdr lists every shell as one program
+// ("shell"), named after what runs: each known shell has a block of its own.
+export const BLOCK_RATIO = 9 / 7;
+const SHELL_BLOCKS = { zsh: "shell-zsh", bash: "shell-bash", fish: "shell-fish", nu: "shell-nu", pwsh: "shell-pwsh", powershell: "shell-pwsh", cmd: "shell-cmd" };
+// The block a program is drawn with, or null to draw its own icon. `agp`: a session run through
+// agent-prism, which shows agp's. `kind`, for a row with no program: an agent, a shell or
+// another program. A program with no key (an icon being picked) has none.
+export function blockOf(program, { agp = false, kind = null } = {}) {
+  if (agp && BLOCKS.has("agent-prism")) return "agent-prism";
+  if (program && !program.key) return null;
+  const key = program?.key ?? (kind === "agent" ? "agent" : kind === "process" ? "program" : "shell");
+  if (key === "shell") {
+    const name = String(program?.name ?? "").replace(/^-/, "").split(/[\\/]/).pop().replace(/\.exe$/i, "").toLowerCase();
+    return BLOCKS.has(SHELL_BLOCKS[name]) ? SHELL_BLOCKS[name] : BLOCKS.has("shell") ? "shell" : null;
+  }
+  return BLOCKS.has(key) ? key : null;
+}
+
+// The block's picture, from the mod's folder.
+export const blockFile = key => "blocks/" + BLOCKS.get(key);
 const isBrowser = terminal => terminal?.labels?.["chrome-pane"] === "1";
 // The label holds the core's own id ("t1s"); the app puts "<machine>/" before a remote one.
 const ownerOf = (terminal, machine) => {
