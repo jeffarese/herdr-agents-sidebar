@@ -1514,13 +1514,14 @@ export default class AgentSidebar extends View {
     const tones = [t.muted, t.ansi3 ?? t.working, t.ansi1 ?? t.blocked];
     // Grouped by space, a machine's heading also starts a new space there. The machine is the
     // list's top level: larger than the sessions under it, and a line apart from the one above.
-    // It stands out as a band of its own, its logo on a tile of the machine's color, centered
-    // where a session's icon is, so the two line up. The band sets machines apart: no hairline.
+    // It stands out as a band of its own, its logo bare in the machine's color (no tile, so it
+    // doesn't read as a session's block), centered where a session's icon is, so the two line
+    // up. The band sets machines apart: no hairline.
     return root.h(HEIGHT.host + (state ? HEIGHT.hostState : 0)).px(9).gap(8).rounded(7)
       .when(!first, el => el.mt(HEIGHT.hostGap)).mb(HEIGHT.hostBelow)
       .bg(t.foreground + "0d").hover(s => s.bg(t.hover))
-      .child(div().w(25).h(20).flex_none().rounded(6).bg(color + "2e").flex().items_center().justify_center()
-        .child(glyph(icon, logo ? 12 : 13).text_color(color)))
+      .child(div().w(25).h(20).flex_none().flex().items_center().justify_center()
+        .child(glyph(icon, logo ? 15 : 16).text_color(color)))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().font_semibold().text_size(13.5).text_color(t.foreground).child(group.label))
