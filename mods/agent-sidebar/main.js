@@ -7,6 +7,7 @@ import { PROBE, PROBE_MS, KIND, CHANGES, PULLS, STATS, STATS_MS, STATS_STALE_MS,
 import { initLauncher, renderLauncher, LAUNCHER } from "./launcher.js";
 import { initSettings, renderSettings, SETTINGS } from "./settings.js";
 import { demo } from "./demo.js";
+import { viewArgs, openView } from "./view.js";
 import { AGENTS_KEY } from "./folders.js";
 
 const ART = "mods/agent-sidebar/";
@@ -430,6 +431,29 @@ export default class AgentSidebar extends View {
   }
 
   open(row) {
+    if (row.subagent) return this.watch(row);
+    const action = openAction(row);
+    if (action) run(action.name, action.args);
+  }
+
+  // A Claude Code sub-agent: a terminal on its machine that follows its transcript (view.js),
+  // peeked over the tab; the one already open, if any. Its session, when that can't start.
+  async watch(row) {
+    const shown = openView(row, this.x.terminals());
+    if (shown) return run("terminal.peek", { terminal: shown });
+    const args = viewArgs(row);
+    this.viewing ??= new Set();
+    if (args && this.viewing.has(row.address)) return;
+    let address = null;
+    if (args) {
+      this.viewing.add(row.address);
+      try {
+        const result = await hc(args);
+        if (result.code === 0) address = JSON.parse(result.stdout)?.address ?? null;
+      } catch { /* no hc, or the machine is away: the session instead */ }
+      this.viewing.delete(row.address);
+    }
+    if (address) return run("terminal.peek", { terminal: address });
     const action = openAction(row);
     if (action) run(action.name, action.args);
   }

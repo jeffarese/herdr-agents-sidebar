@@ -170,8 +170,8 @@ function stackBrowsers(rows) {
 }
 
 // Claude Code's own sub-agents run inside its process, not in terminals: each running one
-// becomes a row under its session. It can't be pinned or opened by itself; opening it opens
-// the session. Its address is the session's plus "#" and the sub-agent's id.
+// becomes a row under its session. It can't be pinned or closed by itself; opening it shows
+// its transcript as it works (view.js). Its address is the session's plus "#" and the sub-agent's id.
 // Herdr's own Codex entry when a session shows it, for its icon; else the same one by name.
 const CODEX_PROGRAM = { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, tile: null, color: null, shell: false, agent: true };
 function addSubagents(rows, fresh) {
@@ -185,6 +185,8 @@ function addSubagents(rows, fresh) {
         program: row.program, space: sub.type, spaceId: row.spaceId, spaceOrder: row.spaceOrder, pane: row.pane, terminal: row.address, parent: row.address,
         cwd: row.cwd, branch: row.branch, pinned: false, focused: false, changed: sub.started, since: sub.started, seq: 0,
         available: row.available, pid: null, inBackground: sub.background,
+        // What view.js needs to show it: its session's id and its own.
+        subagent: { session: fresh(row.address)?.id ?? null, agent: sub.id },
         background: [], goal: null, shells: [], helpers: [], model: null, effort: null, context: null, activity: null, session: null,
       });
     }

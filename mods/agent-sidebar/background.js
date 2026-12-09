@@ -47,10 +47,16 @@ const TURN_TAIL_BYTES = 1024 * 1024;
 // it is read is left for the next look, never skipped.
 // A plain template: \${ is the shell's own expansion and \\n stays \n for printf.
 export const PROBE = `PROBE_DIR=\${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-export PROBE_DIR
 mark='"attachment":{"type":"goal_status"'
 nl='
 '
+# Every Claude Code config folder a session file may be in, this one first: a launcher (agp,
+# say) runs each agent with its own CLAUDE_CONFIG_DIR, which this probe's environment lacks.
+PROBE_DIRS=$PROBE_DIR
+for dir in "$HOME"/.claude "$HOME"/.claude-*; do
+  [ "$dir" != "$PROBE_DIR" ] && [ -d "$dir/sessions" ] && PROBE_DIRS="$PROBE_DIRS$nl$dir"
+done
+export PROBE_DIR PROBE_DIRS
 roots= known=
 for arg; do
   case $arg in *=*) known="$known $arg" ;; *) roots="$roots $arg" ;; esac
@@ -66,6 +72,13 @@ function remember(  n, list, i, j, k, id) {
   }
 }
 function size_and_path() { size = $1 + 0; path = $0; sub(/^ *[0-9]+ /, "", path) }
+# Seconds in an elapsed time as ps prints it, [[dd-]hh:]mm:ss.
+function seconds(t,  d, i, n, part, s) {
+  d = 0; if ((i = index(t, "-"))) { d = substr(t, 1, i - 1) + 0; t = substr(t, i + 1) }
+  n = split(t, part, ":"); s = 0
+  for (i = 1; i <= n; i++) s = s * 60 + part[i]
+  return d * 86400 + s
+}
 # "<model> <effort|-> <tokens|->" from a finished assistant record of the session itself, else
 # "": the model and effort it ran with, and how much context it was sent. The record itself
 # never leaves the machine.
@@ -99,19 +112,31 @@ cut { cut = 0; next }'
 # The processes under each agent, its Claude Code session file, and the session's id.
 procs=$(ps -A -ww -o pid= -o ppid= -o etime= -o args= 2>/dev/null | awk -v roots="$roots" -v known="$known" "$lib"'
   BEGIN { remember(); n = split(roots, list, " "); for (i = 1; i <= n; i++) depth[list[i]] = 0 }
-  { pid[NR] = $1; up[NR] = $2; line[NR] = $0 }
+  { pid[NR] = $1; up[NR] = $2; age[NR] = seconds($3); line[NR] = $0 }
   END {
     if (!NR) exit 1
+    srand(); now = srand()
+    ndirs = split(ENVIRON["PROBE_DIRS"], dirs, "\\n")
     for (round = 0; round < 4; round++)
       for (i = 1; i <= NR; i++)
         if (!(pid[i] in depth) && (up[i] in depth) && depth[up[i]] < 4) depth[pid[i]] = depth[up[i]] + 1
     for (i = 1; i <= NR; i++) {
       if (!(pid[i] in depth)) continue
       print "P " line[i]
-      file = ENVIRON["PROBE_DIR"] "/sessions/" pid[i] ".json"
-      session = ""
-      if ((getline session < file) > 0) print "S " pid[i] " " session
-      close(file)
+      # Its session file, in whichever config folder holds one that started when it did (a
+      # file left by an earlier process with the same ID did not): the closest, within 5 min.
+      session = ""; conf = ENVIRON["PROBE_DIR"]; best = -1
+      for (d = 1; d <= ndirs; d++) {
+        file = dirs[d] "/sessions/" pid[i] ".json"
+        found = ""
+        if ((getline found < file) > 0) {
+          off = 0
+          if (match(found, /"startedAt":[0-9]+/)) { off = substr(found, RSTART + 12, RLENGTH - 12) / 1000 - (now - age[i]); if (off < 0) off = -off }
+          if (off < 300 && (best < 0 || off < best)) { best = off; session = found; conf = dirs[d] }
+        }
+        close(file)
+      }
+      if (session != "") print "S " pid[i] " " session
       id = ""
       if (match(session, /"sessionId":"[0-9A-Za-z][0-9A-Za-z-]*"/)) id = substr(session, RSTART + 13, RLENGTH - 14)
       else if (session == "") {
@@ -121,7 +146,7 @@ procs=$(ps -A -ww -o pid= -o ppid= -o etime= -o args= 2>/dev/null | awk -v roots
         if (id !~ /^[0-9A-Za-z][0-9A-Za-z-]*$/) id = ""
       }
       # Sub-agents run only while Claude Code is busy or asking, which its session file says.
-      if (id != "") print "I " pid[i] " " id " " (session == "" || session ~ /"status":"(busy|waiting)"/) " " (id in folder ? folder[id] : "-")
+      if (id != "") print "I " pid[i] " " id " " (session == "" || session ~ /"status":"(busy|waiting)"/) " " (id in folder ? folder[id] : "-") " " conf
     }
   }') || exit 1 # no process list: say so, rather than "nothing running"
 [ -n "$procs" ] || exit 0
@@ -131,12 +156,12 @@ printf '%s\\n' "$procs"
 # if a resumed session left one in two folders). A session open twice is read once.
 set --
 subs=$nl seen=$nl
-while read -r tag pid id look folder; do
+while read -r tag pid id look folder conf; do
   [ "$tag" = I ] || continue
   path=
-  case $folder in -|.*|*[!0-9A-Za-z._-]*) ;; *) [ -f "$PROBE_DIR/projects/$folder/$id.jsonl" ] && path=$PROBE_DIR/projects/$folder/$id.jsonl ;; esac
+  case $folder in -|.*|*[!0-9A-Za-z._-]*) ;; *) [ -f "$conf/projects/$folder/$id.jsonl" ] && path=$conf/projects/$folder/$id.jsonl ;; esac
   if [ -z "$path" ]; then
-    for found in "$PROBE_DIR"/projects/*/"$id".jsonl; do
+    for found in "$conf"/projects/*/"$id".jsonl; do
       [ -f "$found" ] && { [ -z "$path" ] || [ "$found" -nt "$path" ]; } && path=$found
     done
   fi

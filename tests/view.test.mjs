@@ -7,6 +7,7 @@ import * as background from "../mods/agent-sidebar/background.js";
 import * as folders from "../mods/agent-sidebar/folders.js";
 import * as programs from "../mods/agent-sidebar/programs.js";
 import * as demos from "../mods/agent-sidebar/demo.js";
+import * as views from "../mods/agent-sidebar/view.js";
 
 function setup(initial = {}, saved = {}) {
   const commands = [];
@@ -97,7 +98,7 @@ function setup(initial = {}, saved = {}) {
       programsFile = text;
       return null;
     },
-    ...model, ...background, ...folders, ...programs, demo: demos.demo,
+    ...model, ...background, ...folders, ...programs, ...views, demo: demos.demo,
   };
   const launcherSource = readFileSync(new URL("../mods/agent-sidebar/launcher.js", import.meta.url), "utf8").replace(/^import [\s\S]*?;$/gm, "").replace(/export (function|const)/g, "$1");
   Object.assign(imports, new Function(...Object.keys(imports), `${launcherSource}\nreturn { initLauncher, renderLauncher, LAUNCHER };`)(...Object.values(imports)));
@@ -114,7 +115,7 @@ function setup(initial = {}, saved = {}) {
   // GPUI init receives its own props; Herdr supplies overlay props through herdr.props().
   view.init({}, cx);
   const settle = async () => { while (tasks.length) await tasks.shift()(cx); };
-  return { view, cx, get input() { return activeInput ?? inputs[0]; }, inputs, state, commands, overlays, storage, timers, sharedState, execs, settle, hcs, notes, hcFails: stderr => { hcResult = { code: 1, stdout: "", stderr }; }, reads, file: text => { textFile = text; },
+  return { view, cx, get input() { return activeInput ?? inputs[0]; }, inputs, state, commands, overlays, storage, timers, sharedState, execs, settle, hcs, notes, hcFails: stderr => { hcResult = { code: 1, stdout: "", stderr }; }, hcGives: stdout => { hcResult = { code: 0, stdout, stderr: "" }; }, reads, file: text => { textFile = text; },
     answer: f => { execResult = f; }, agents: list => { agentList = list; }, pick: path => { picked = path; },
     programs: text => { if (text !== undefined) programsFile = text; return programsFile; }, writeFails: why => { writeFails = why; },
     order: () => order, scrollTo: () => scrollTo, bound };
@@ -512,8 +513,48 @@ test("Claude Code's own sub-agents sit under their session, open it, and count a
   sub.props.on_hover(true, h.cx);
   root = h.view.render();
   assert.equal(find(root, "pin-t1#a1"), null);
+  // A click with no session id to find its transcript by opens the session.
   find(root, "agent-t1#a1").props.on_click();
   assert.deepEqual(h.commands, [{ name: "pane.focus", args: { pane: "p1" } }]);
+});
+
+// A sub-agent's own view: a terminal hc starts on its machine, hidden from the list, peeked over
+// the tab; a second click shows the same one. One that can't start opens the session.
+test("a click on a sub-agent shows its transcript in a terminal of its own", async () => {
+  const h = setup();
+  const now = Date.now();
+  h.state.terminals = [
+    { address: "t1", state: "live", status: "idle", title: "Release review", program: { name: "Claude", agent: true }, foreground: { pid: 501 } },
+    { address: "work/t1", state: "live", status: "working", title: "Remote task", program: { name: "Claude", agent: true }, foreground: { pid: 601 } },
+  ];
+  h.state.panes = [{ terminal: "t1", pane: "p1", tab: "tab1" }];
+  const sub = { id: "aadv-rules-42a0", type: "adv-rules", description: "Adversarial review: rules", background: true, started: now - 60000 };
+  h.view.work = new Map([
+    ["t1", { at: now, session: { status: "busy" }, goal: null, shells: [], subagents: [sub], id: "sess-1" }],
+    ["work/t1", { at: now, session: { status: "busy" }, goal: null, shells: [], subagents: [{ ...sub, id: "b2" }], id: "sess-2" }],
+  ]);
+  h.view.width = 340;
+  h.hcGives(JSON.stringify({ address: "t9", state: "live" }));
+  find(h.view.render(), "agent-t1#aadv-rules-42a0").props.on_click();
+  await new Promise(resolve => setImmediate(resolve));
+  const args = h.hcs[0];
+  assert.deepEqual(args.slice(0, 8), ["run", "--bg", "--json", "--no-parent", "--no-notify", "--rm", "--name", "view-aadv-rules-42a0"]);
+  assert.ok(args.includes("herdr.hidden=1") && args.includes("agent-sidebar.view=aadv-rules-42a0") && !args.includes("--on"));
+  assert.deepEqual(args.slice(-3), ["sh", "sess-1", "aadv-rules-42a0"]);
+  assert.deepEqual(h.commands, [{ name: "terminal.peek", args: { terminal: "t9" } }]);
+  // It is open: the next click shows it again, and it is not listed.
+  h.state.terminals.push({ address: "t9", state: "live", title: "Adversarial review: rules", labels: { "herdr.hidden": "1", "agent-sidebar.view": "aadv-rules-42a0" } });
+  const root = h.view.render();
+  assert.equal(find(root, "agent-t9"), null);
+  find(root, "agent-t1#aadv-rules-42a0").props.on_click();
+  assert.equal(h.hcs.length, 1);
+  assert.deepEqual(h.commands[1], { name: "terminal.peek", args: { terminal: "t9" } });
+  // On another machine, there; when hc fails, the session instead.
+  h.hcFails("machine away");
+  find(root, "agent-work/t1#b2").props.on_click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.hcs[1].slice(h.hcs[1].indexOf("--on"), h.hcs[1].indexOf("--on") + 2), ["--on", "work"]);
+  assert.deepEqual(h.commands[2], { name: "terminal.peek", args: { terminal: "work/t1" } });
 });
 
 // The launcher behind each +: a folder first, then what to start there.

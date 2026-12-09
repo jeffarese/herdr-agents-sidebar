@@ -208,6 +208,35 @@ for (const [shell, ...flags] of shells) {
   });
 }
 
+// A launcher (agp) gives each agent its own CLAUDE_CONFIG_DIR, which the probe doesn't have:
+// its session file is found in any ~/.claude* folder, but not one an earlier process left
+// under the same ID. A resumed session's file names its new ID, not the one it resumed.
+test("the probe finds a session file in another config folder, not a stale one", { skip: !existsSync("/bin/sh") }, () => {
+  const home = mkdtempSync(join(tmpdir(), "agent-sidebar-"));
+  try {
+    const conf = join(home, ".claude-acct");
+    const subagents = join(conf, "projects", "-work-app", "new-456", "subagents");
+    mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+    mkdirSync(join(conf, "sessions"), { recursive: true });
+    mkdirSync(subagents, { recursive: true });
+        // This test's process started moments ago, well within the five minutes allowed.
+    const started = Date.now();
+    writeFileSync(join(home, ".claude", "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "stale-1", startedAt: started - 86400000, status: "busy" }));
+    writeFileSync(join(conf, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "new-456", startedAt: started, status: "busy" }));
+    writeFileSync(join(conf, "projects", "-work-app", "new-456.jsonl"), "");
+    writeFileSync(join(subagents, "agent-a1.jsonl"), [prompt("Review it", "2026-11-13T11:14:14.969Z"), call("Read"), ""].join("\n"));
+    writeFileSync(join(subagents, "agent-a1.meta.json"), JSON.stringify({ agentType: "adv-article", description: "Adversarial review: article", requestShape: "background" }));
+    const env = { ...process.env, HOME: home };
+    delete env.CLAUDE_CONFIG_DIR;
+    const probe = parseProbe(execFileSync("/bin/sh", ["-c", PROBE, "sh", ...probeArgs([{ pid: process.pid }])], { encoding: "utf8", env }));
+    const work = workOf([{ address: "t1", pid: process.pid }], probe).get("t1");
+    assert.equal(work.id, "new-456");
+    assert.deepEqual(work.subagents.map(sub => sub.description), ["Adversarial review: article"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // What a transcript gains while it is read is left for the next look, never skipped. A
 // stand-in tail appends to the transcript just before it runs.
 test("a transcript that grows while it is read loses no goal record", { skip: !existsSync("/bin/sh") }, t => {

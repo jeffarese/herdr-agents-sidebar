@@ -187,8 +187,11 @@ Claude Code's sub-agents run inside its process, so Herdr has no terminal for th
 lists each running one under its session, with its task and how long it has run. A Codex run
 the session started through a shell (`codex exec` or `codex review`, an adversarial review, say)
 is listed the same way, with Codex's icon, its model and effort, and the name of the file it
-writes its answer to. A line joins a session's sub-agents. A click opens
-the session. They count as part of their session in the title's count and the headings.
+writes its answer to. A line joins a session's sub-agents. A click on a Claude Code sub-agent
+shows what it is doing: a terminal on its machine, peeked over the tab, follows its transcript
+(its task, each tool call with the first line of its result, what it says and its report) and
+closes itself once the transcript has been quiet for 15 minutes. That terminal is never listed,
+and a second click shows the same one. A click on a Codex run opens the session. They count as part of their session in the title's count and the headings.
 
 ## How background work is found
 
