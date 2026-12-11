@@ -151,22 +151,30 @@ const ownerOf = (terminal, machine) => {
   return id ? (machine == null ? id : `${machine}/${id}`) : null;
 };
 function stackBrowsers(rows) {
-  const byAddress = new Map(rows.map(row => [row.address, row]));
-  const hostOf = row => {
-    const named = byAddress.get(row.owner);
-    if (named && !named.browser) return named;
-    if (!row.tab) return null;
-    const mates = rows.filter(other => !other.browser && other.tab === row.tab && other.machine === row.machine);
-    return mates.find(other => other.kind === "agent") ?? mates[0] ?? null;
-  };
-  for (const row of rows.filter(row => row.browser)) {
-    const host = hostOf(row);
-    if (!host) continue;
-    host.browsers.push({ address: row.address, title: row.title, pane: row.pane, program: row.program, focused: row.focused, available: row.available });
-    // Where you are is that session's tab: its row shows it.
-    if (row.focused) host.focused = true;
-    rows.splice(rows.indexOf(row), 1);
+  if (!rows.some(row => row.browser)) return;
+  const byAddress = new Map();
+  const byMachine = new Map();
+  for (const row of rows) {
+    if (row.browser) continue;
+    byAddress.set(row.address, row);
+    if (!row.tab) continue;
+    if (!byMachine.has(row.machine)) byMachine.set(row.machine, new Map());
+    const tabs = byMachine.get(row.machine);
+    const first = tabs.get(row.tab);
+    if (!first || (first.kind !== "agent" && row.kind === "agent")) tabs.set(row.tab, row);
   }
+  // Compact in order. A browser without an owner still needs its own row.
+  let kept = 0;
+  for (const row of rows) {
+    const host = row.browser && (byAddress.get(row.owner) ?? byMachine.get(row.machine)?.get(row.tab));
+    if (!host) {
+      rows[kept++] = row;
+      continue;
+    }
+    host.browsers.push({ address: row.address, title: row.title, pane: row.pane, program: row.program, focused: row.focused, available: row.available });
+    if (row.focused) host.focused = true;
+  }
+  rows.length = kept;
 }
 
 // Claude Code's own sub-agents run inside its process, not in terminals: each running one

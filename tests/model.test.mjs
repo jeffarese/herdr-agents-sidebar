@@ -535,3 +535,18 @@ test("remote terminal labels resolve to their own tab and space even when local 
   assert.ok(list.every(row => row.spaceId === "work/s1" && row.space === "Away"));
   assert.equal(list.find(row => row.address === "work/t0").tab, "work/tb1");
 });
+
+test("multiple browsers before their owner stay ordered and transfer focus to the first agent", () => {
+  const tabs = [{ id: "tb" }];
+  const labels = { "herdr.tab": "tb" };
+  const browser = id => terminal(id, "idle", { labels: { ...labels, "chrome-pane": "1" } });
+  const rows = build(world({
+    spaces: [{ id: "s1", tabs }], focused: { terminal: "b2" },
+    terminals: [browser("b1"), browser("b2"), terminal("sh", "idle", { program: { shell: true }, labels }),
+      terminal("a1", "idle", { labels }), terminal("a2", "idle", { labels })],
+  }));
+  const owner = rows.find(r => r.address === "a1");
+  assert.deepEqual(owner.browsers.map(b => b.address), ["b1", "b2"]);
+  assert.ok(owner.focused);
+  assert.equal(rows.length, 3);
+});
