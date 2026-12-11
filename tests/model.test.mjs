@@ -520,3 +520,18 @@ test("each program draws its block; shells by what runs; agp's sessions agp's; n
   assert.equal(blockOf({ key: "my-own-tool", name: "Mine" }), null);
   assert.equal(blockOf({ icon: null }), null);
 });
+
+test("remote terminal labels resolve to their own tab and space even when local IDs match", () => {
+  const list = build({
+    machines: [{ name: null, layout: "ready" }, { name: "work", layout: "ready" }],
+    spaces: [
+      { id: "s1", name: "Here", tabs: [{ id: "tb1", named: true, name: "Local" }] },
+      { id: "work/s1", name: "Away", tabs: [{ id: "work/tb1", named: true, name: "Remote" }] },
+    ],
+    terminals: [{ "herdr.tab": "tb1" }, { "herdr.space": "s1" }, { "herdr.tab": "work/tb1" }]
+      .map((labels, i) => ({ address: "work/t" + i, program: program, state: "live", labels })),
+  });
+  assert.equal(list.length, 3);
+  assert.ok(list.every(row => row.spaceId === "work/s1" && row.space === "Away"));
+  assert.equal(list.find(row => row.address === "work/t0").tab, "work/tb1");
+});

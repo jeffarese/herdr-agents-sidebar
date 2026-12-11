@@ -57,10 +57,10 @@ export function build({ agents = [], terminals = [], panes = [], spaces = [], ma
     if (machine !== null && !hosts.has(machine)) continue;
     const pane = placed.get(address);
     // A terminal with no pane (one an agent started) still carries its tab's and space's labels.
-    const tabLabel = terminal?.labels?.["herdr.tab"];
-    const tab = tabById.get(a?.tab ?? pane?.tab) ?? (tabLabel ? tabById.get(tabLabel) ?? tabById.get(`${machine}/${tabLabel}`) : undefined);
-    const label = terminal?.labels?.["herdr.space"];
-    const space = spaceByTab.get(a?.tab ?? pane?.tab) ?? (label ? spaceById.get(label) ?? spaceById.get(`${machine}/${label}`) : undefined);
+    // Labels come from the machine's core. The same short IDs can exist on both Macs.
+    const localId = id => !id || machine == null || id.startsWith(machine + "/") ? id : machine + "/" + id;
+    const tab = tabById.get(a?.tab ?? pane?.tab) ?? tabById.get(localId(terminal?.labels?.["herdr.tab"]));
+    const space = spaceByTab.get(tab?.id) ?? spaceById.get(localId(terminal?.labels?.["herdr.space"]));
     const program = terminal?.program ?? pane?.program ?? a?.program;
     const agent = !program?.shell && Boolean(a || program?.agent || terminal?.status || pane?.status);
     const kind = agent ? "agent" : program?.shell || !program ? "shell" : "process";
